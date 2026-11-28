@@ -10,7 +10,7 @@ import { LIVE } from "./games.js";
 import { h, esc, toast, confirmBox } from "../ui.js";
 import { audioCtx, unlockAudio } from "./base.js";
 
-export const PCOL = ["#FF5A4E", "#4D8DFF", "#FFC93C", "#3DDC84", "#FF7AC6", "#FF9F43", "#A77BFF", "#2ED3D3"];
+export const PCOL = ["#FF5A4E", "#4D8DFF", "#FFC93C", "#3DDC84", "#FF7AC6", "#FF9F43", "#A77BFF", "#2ED3D3", "#B9E86A"];
 
 let net = null, roster = [], hostPid = null, me = null;
 let pubState = null, privState = null;
@@ -53,7 +53,7 @@ function joinScreen(prefill) {
     </details>
     <section class="stack">
       <span class="label">${LIVE.length} live games</span>
-      <div class="games">${LIVE.map((g, i) => `<div class="game"><span class="no" style="color:${PCOL[i % 8]}">${String(i + 1).padStart(2, "0")}</span><span class="nm">${g.title}<span class="tg">${g.tag}</span></span><span class="ct">${g.min}–${g.max}P</span></div>`).join("")}</div>
+      <div class="games">${LIVE.map((g, i) => `<div class="game"><span class="no" style="color:${PCOL[i % 9]}">${String(i + 1).padStart(2, "0")}</span><span class="nm">${g.title}<span class="tg">${g.tag}</span></span><span class="ct">${g.min}–${g.max}P</span></div>`).join("")}</div>
     </section>
     <p class="muted small">Everyone needs internet for this mode. One person creates a room and the others join with the code.</p>`;
   app.querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => opts.onMode(b.dataset.mode)));
@@ -91,7 +91,7 @@ function connect(o) {
   const msgs = {
     "no-room": "There’s no room with that code. Check it with the host.",
     ended: "The host closed the room.",
-    full: "That room is full (8 players).",
+    full: "That room is full (9 players).",
     "bad-relay": "Couldn’t reach the relay. Check the relay address and your internet.",
   };
   net.on("status", (s) => {
@@ -212,7 +212,7 @@ class HostController {
 /* ---------- Rendering ---------- */
 function teardownView() { if (view && view.destroy) view.destroy(); view = null; viewKey = null; }
 
-const colorOf = (pid) => { const p = roster.find((x) => x.pid === pid); return PCOL[(p ? p.color : 0) % 8]; };
+const colorOf = (pid) => { const p = roster.find((x) => x.pid === pid); return PCOL[(p ? p.color : 0) % 9]; };
 const nameOfRoster = (pid) => { const p = roster.find((x) => x.pid === pid); return p ? p.name : "Someone"; };
 
 function leaderboard(st, highlight = []) {
@@ -223,7 +223,7 @@ function leaderboard(st, highlight = []) {
     const c = crowns[p.pid] || 0; if (c !== last) { place = i + 1; last = c; }
     const w = (wins[p.pid] || []).slice(-3).join(", ");
     return `<div class="brow ${highlight.includes(p.pid) ? "win" : ""}" style="grid-template-columns:22px 10px 1fr auto">
-      <span class="muted" style="font-family:var(--display);font-weight:700">${c ? place : "–"}</span><span class="sw" style="background:${PCOL[p.color % 8]}"></span>
+      <span class="muted" style="font-family:var(--display);font-weight:700">${c ? place : "–"}</span><span class="sw" style="background:${PCOL[p.color % 9]}"></span>
       <span class="nm">${esc(p.name)}${p.pid === me ? " (you)" : ""}${w ? `<span class="tg muted small" style="display:block;font-weight:400">${esc(w)}</span>` : ""}</span>
       <span class="sc">${c}<span class="muted small" style="font-family:var(--body);font-weight:500"> ${c === 1 ? "crown" : "crowns"}</span></span></div>`;
   }).join("")}</div>`;
@@ -259,7 +259,7 @@ function render() {
   const resDef = res && LIVE.find((g) => g.id === res.g);
   const nameOf = (pid) => { const p = (res && res.players.find((x) => x.pid === pid)) || roster.find((x) => x.pid === pid); return p ? p.name : "Someone"; };
   app.innerHTML = `
-    <div class="top"><button class="back" data-leave>${isHost() ? "← Close room" : "← Leave room"}</button><span class="label">Room ${esc(code)} · ${roster.length}/8</span></div>
+    <div class="top"><button class="back" data-leave>${isHost() ? "← Close room" : "← Leave room"}</button><span class="label">Room ${esc(code)} · ${roster.length}/9</span></div>
     ${res ? `<section class="panel"><span class="kicker">${resDef ? resDef.title : "Game"} · result</span>
       <h2 class="title">${res.winners.length ? esc(res.winners.map(nameOf).join(" + ")) + (res.winners.length > 1 ? " win" : " wins") : "No winner"}</h2>
       ${res.note ? `<p class="muted">${esc(res.note)}</p>` : ""}
@@ -273,7 +273,7 @@ function render() {
     </section>
     ${st ? `<section class="stack"><div class="row between"><span class="label">Leaderboard</span><span class="muted small">${st.played || 0} ${st.played === 1 ? "game" : "games"} played</span></div>${leaderboard(st, res ? res.winners : [])}</section>` : ""}
     ${isHost() ? `<section class="stack"><span class="label">Pick a game</span><div class="games">${LIVE.map((g, i) => `
-        <button class="game" data-start="${g.id}" ${roster.length < g.min ? "disabled" : ""}><span class="no" style="color:${PCOL[i % 8]}">${String(i + 1).padStart(2, "0")}</span><span class="nm">${g.title}<span class="tg">${g.tag}</span></span><span class="ct">${roster.length < g.min ? "needs " + g.min : g.min + "–" + g.max + "P"}</span></button>`).join("")}</div></section>`
+        <button class="game" data-start="${g.id}" ${roster.length < g.min ? "disabled" : ""}><span class="no" style="color:${PCOL[i % 9]}">${String(i + 1).padStart(2, "0")}</span><span class="nm">${g.title}<span class="tg">${g.tag}</span></span><span class="ct">${roster.length < g.min ? "needs " + g.min : g.min + "–" + g.max + "P"}</span></button>`).join("")}</div></section>`
       : `<p class="panel center muted">Waiting for ${esc(host ? host.name : "the host")} to pick a game.</p>`}
     ${st ? `<section class="stack"><span class="label">Seating · sit in this order, clockwise</span>${seating(st)}<p class="muted small">Hot Potato passes the bomb to the people next to you in this order.${isHost() ? " Use the arrows to match how you’re sitting." : ""}</p></section>` : ""}`;
   bindCommon();
@@ -290,7 +290,7 @@ function renderReady(st) {
     <section class="stack"><span class="kicker">Up next</span><h2 class="title">${def.title}</h2><p class="muted">${def.tag}</p></section>
     <section class="panel"><span class="label">How to play</span><ol class="rules">${def.rules.map((r) => `<li>${esc(r)}</li>`).join("")}</ol></section>
     <button class="btn ${mine ? "" : "primary"} wide" data-ready style="min-height:64px">${mine ? "Ready ✓ · tap to undo" : "I’m ready"}</button>
-    <div class="board">${roster.map((p) => `<div class="brow"><span class="sw" style="background:${PCOL[p.color % 8]}"></span><span class="nm">${esc(p.name)}${p.pid === me ? " (you)" : ""}</span>
+    <div class="board">${roster.map((p) => `<div class="brow"><span class="sw" style="background:${PCOL[p.color % 9]}"></span><span class="nm">${esc(p.name)}${p.pid === me ? " (you)" : ""}</span>
       <span class="ready-tick" style="color:${ready.has(p.pid) ? "#3DDC84" : "var(--muted)"}">${ready.has(p.pid) ? "READY" : "…"}</span></div>`).join("")}</div>
     ${isHost() ? `<div class="grid" style="grid-template-columns:1fr 1fr"><button class="btn" data-cancel>Pick another game</button><button class="btn" data-go>Start now${waiting.length ? ` (${waiting.length} not ready)` : ""}</button></div>`
       : `<p class="muted small center">The game starts when everyone’s ready.</p>`}`;
@@ -317,7 +317,7 @@ function renderGame(st) {
     if (endBtn) endBtn.onclick = async () => { if (await confirmBox("End this game?", "Nobody gets a crown for it.", "End game")) net.act({ sys: "lobby" }); };
     if (!inGame) { root.innerHTML = `<p class="panel muted center">This game started before you joined. You’ll be in the next one.</p>`; return; }
     view = new def.View(root, {
-      me, players: st.players, color: (pid) => PCOL[(st.players.find((p) => p.pid === pid) || { color: 0 }).color % 8],
+      me, players: st.players, color: (pid) => PCOL[(st.players.find((p) => p.pid === pid) || { color: 0 }).color % 9],
       name: (pid) => { const p = st.players.find((x) => x.pid === pid); return p ? p.name : "?"; },
       act: (d) => net.act(d), now: () => net.now(), rules: def.rules,
     });

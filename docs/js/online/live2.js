@@ -108,74 +108,6 @@ class FlipView extends View {
 }
 
 /* =========================================================
-   Code Crack: set a code, crack the code of the player after you.
-   ========================================================= */
-const validCode = (c) => /^\d{4}$/.test(c) && new Set(c).size === 4;
-function score(guess, code) {
-  let hits = 0, close = 0;
-  for (let i = 0; i < 4; i++) { if (guess[i] === code[i]) hits++; else if (code.includes(guess[i])) close++; }
-  return { hits, close };
-}
-class CodeHost extends HostBase {
-  start() { this.phase = "set"; this.codes = {}; this.until = this.now() + 45000; this.send(); }
-  send() {
-    this.api.pub({ phase: this.phase, set: Object.keys(this.codes), target: this.target || null, counts: this.counts || {}, endAt: this.endAt || this.until });
-  }
-  act(from, d) {
-    if (!d) return;
-    if (this.phase === "set" && validCode(d.set || "")) { this.codes[from] = d.set; this.api.priv(from, { code: d.set }); this.send(); if (this.pids.every((p) => this.codes[p])) this.crack(); }
-    else if (this.phase === "crack" && validCode(d.guess || "") && this.target[from]) {
-      const tgt = this.target[from], res = score(d.guess, this.codes[tgt]);
-      (this.hist[from] = this.hist[from] || []).push({ g: d.guess, ...res });
-      this.counts[from] = this.hist[from].length;
-      this.api.priv(from, { code: this.codes[from], hist: this.hist[from] });
-      if (res.hits === 4) return this.api.end([from], `Cracked ${this.name(tgt)}’s code in ${this.counts[from]} guesses`, this.pids.map((p) => [this.name(p) + "’s code", this.codes[p]]));
-      this.send();
-    }
-  }
-  resendPriv() {
-    if (this.phase === "set") Object.entries(this.codes).forEach(([p, c]) => this.api.priv(p, { code: c }));
-    else this.pids.forEach((p) => this.api.priv(p, { code: this.codes[p], hist: (this.hist && this.hist[p]) || [] }));
-  }
-  crack() {
-    this.pids.forEach((p) => { if (!this.codes[p]) this.codes[p] = shuffle([..."0123456789"]).slice(0, 4).join(""); });
-    this.target = {}; this.pids.forEach((p, i) => (this.target[p] = this.pids[(i + 1) % this.pids.length]));
-    this.hist = {}; this.counts = {}; this.phase = "crack"; this.endAt = this.now() + 240000;
-    this.pids.forEach((p) => this.api.priv(p, { code: this.codes[p], hist: [] }));
-    this.send();
-  }
-  tick(now) {
-    if (this.phase === "set" && now > this.until) this.crack();
-    else if (this.phase === "crack" && now > this.endAt && !this.ended) { this.ended = true; this.api.end([], "Time ran out", this.pids.map((p) => [this.name(p) + "’s code", this.codes[p]])); }
-  }
-}
-class CodeView extends View {
-  init() { this.buf = ""; }
-  html(s, p) {
-    const me = this.me();
-    const keypad = (go) => `<div class="huge" style="letter-spacing:12px">${(this.buf + "____").slice(0, 4)}</div>
-      <div class="grid" style="grid-template-columns:repeat(5,1fr)">${[..."1234567890"].map((d) => `<button class="btn" style="min-height:56px;font-family:var(--display);font-size:24px" data-a="d" data-v="${d}" ${this.buf.includes(d) ? "disabled" : ""}>${d}</button>`).join("")}</div>
-      <div class="grid" style="grid-template-columns:1fr 2fr"><button class="btn" data-a="del">Delete</button><button class="btn primary" data-a="go" ${this.buf.length === 4 ? "" : "disabled"}>${go}</button></div>`;
-    if (s.phase === "set") {
-      if (p && p.code) return `<p class="kicker">Your secret code</p><div class="huge" style="letter-spacing:12px">${p.code}</div><p class="center muted">Waiting for everyone to set theirs.</p><div class="chips">${s.set.map((x) => this.chip(x, " ✓")).join("")}</div>`;
-      return `<p class="kicker">Set your secret code</p><p class="muted">Four different digits. Someone else will try to crack it.</p>${keypad("Set code")}`;
-    }
-    const tgt = s.target[me];
-    const hist = (p && p.hist) || [];
-    return `<div class="hud"><span class="kicker">Crack ${this.nm(tgt)}’s code</span><span class="muted small">Yours: ${p && p.code ? p.code : "····"}</span></div>
-      ${keypad("Guess")}
-      <div class="stack">${hist.slice().reverse().map((x) => `<div class="row between panel" style="padding:10px 14px"><b style="font-family:var(--display);font-size:22px;letter-spacing:6px">${x.g}</b><span>${x.hits} right place · ${x.close} wrong place</span></div>`).join("") || `<p class="muted small">After each guess you’ll see how many digits are in the right place, and how many are in the code but in the wrong place.</p>`}</div>
-      <div class="chips">${Object.keys(s.target).map((x) => this.chip(x, " · " + (s.counts[x] || 0) + " guesses")).join("")}</div>`;
-  }
-  on(a, v) {
-    if (a === "d" && this.buf.length < 4 && !this.buf.includes(v)) this.buf += v;
-    if (a === "del") this.buf = this.buf.slice(0, -1);
-    if (a === "go" && validCode(this.buf)) { this.ctx.act(this.s.phase === "set" ? { set: this.buf } : { guess: this.buf }); this.buf = ""; }
-    this.paint();
-  }
-}
-
-/* =========================================================
    Sub Hunt: everyone hides 3 subs; each call hits everyone else.
    ========================================================= */
 const N = 5, CELLS = N * N;
@@ -331,14 +263,12 @@ class RhythmView extends View {
 }
 
 export const LIVE2 = [
-  { id: "memory", title: "Memory Streak", tag: "Repeat the pattern. It gets longer every round.", min: 2, max: 8, Host: MemoryHost, View: MemoryView,
+  { id: "memory", title: "Memory Streak", tag: "Repeat the pattern. It gets longer every round.", min: 2, max: 9, Host: MemoryHost, View: MemoryView,
     rules: ["A pattern flashes on everyone’s phone at the same time.", "Repeat it by tapping the pads. One mistake and you’re out.", "It gets one step longer every round. Last one left wins."] },
-  { id: "flip", title: "Flip Duel", tag: "Rock, paper, scissors, bomb, shield. Everyone at once.", min: 2, max: 8, Host: FlipHost, View: FlipView,
+  { id: "flip", title: "Flip Duel", tag: "Rock, paper, scissors, bomb, shield. Everyone at once.", min: 2, max: 9, Host: FlipHost, View: FlipView,
     rules: ["Five weapons. Each one beats two and loses to two.", "Everyone picks in secret, then all picks are revealed at once.", "You get a point for every player you beat. Five rounds."] },
-  { id: "code", title: "Code Crack", tag: "Set a secret code. Crack the next person’s first.", min: 2, max: 8, Host: CodeHost, View: CodeView,
-    rules: ["Everyone sets a secret 4-digit code with no repeated digits.", "You try to crack the code of the next player in the list.", "Each guess tells you how many digits are in the right place, and how many are right but in the wrong place. First to crack theirs wins."] },
-  { id: "subs", title: "Sub Hunt", tag: "Hide 3 subs. Every call hits everyone, you included.", min: 2, max: 8, Host: SubsHost, View: SubsView,
+  { id: "subs", title: "Sub Hunt", tag: "Hide 3 subs. Every call hits everyone, you included.", min: 2, max: 9, Host: SubsHost, View: SubsView,
     rules: ["Everyone hides 3 subs on their own 5×5 grid.", "Take turns calling a square. It sinks any sub hidden there, on everyone’s grid, yours included.", "Lose all 3 subs and you’re out. Last fleet afloat wins."] },
-  { id: "rhythm", title: "Rhythm Check", tag: "Tap along to the beat. Closest timing wins.", min: 2, max: 8, Host: RhythmHost, View: RhythmView,
+  { id: "rhythm", title: "Rhythm Check", tag: "Tap along to the beat. Closest timing wins.", min: 2, max: 9, Host: RhythmHost, View: RhythmView,
     rules: ["A beat plays on everyone’s phone. Turn your sound up.", "After a 4-beat count-in, tap along for 12 beats.", "Whoever is closest to the beat on average wins."] },
 ];

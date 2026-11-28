@@ -325,14 +325,14 @@ class SprintView extends View {
 }
 
 export const LIVE1 = [
-  { id: "potato", title: "Hot Potato", tag: "The bomb is on someone’s phone. Swipe it to the person beside you.", min: 2, max: 8, Host: PotatoHost, View: PotatoView,
+  { id: "potato", title: "Hot Potato", tag: "The bomb is on someone’s phone. Swipe it to the person beside you.", min: 2, max: 9, Host: PotatoHost, View: PotatoView,
     rules: ["Sit in the seating order shown in the lobby.", "The bomb lands on one person’s phone. Swipe left or right to pass it to the person sitting on that side.", "The fuse is random. If it goes off on your phone, you’re out. Last one left wins."] },
-  { id: "chairs", title: "Musical Chairs", tag: "Music plays on every phone. Tap when it stops.", min: 2, max: 8, Host: ChairsHost, View: ChairsView,
+  { id: "chairs", title: "Musical Chairs", tag: "Music plays on every phone. Tap when it stops.", min: 2, max: 9, Host: ChairsHost, View: ChairsView,
     rules: ["Music plays on everyone’s phone at the same time.", "When it stops, tap as fast as you can. Tap early and you’re out.", "Slowest each round is out. Last one left wins."] },
-  { id: "paint", title: "Paint War", tag: "Tap squares to paint them your colour. 30 seconds.", min: 2, max: 8, Host: PaintHost, View: PaintView,
+  { id: "paint", title: "Paint War", tag: "Tap squares to paint them your colour. 30 seconds.", min: 2, max: 9, Host: PaintHost, View: PaintView,
     rules: ["Everyone sees the same grid.", "Tap squares to paint them your colour. You can paint over other people’s.", "Most squares after 30 seconds wins."] },
-  { id: "bomb", title: "Bomb Squad", tag: "The number climbs. Cash out before it blows.", min: 2, max: 8, Host: BombHost, View: BombView,
+  { id: "bomb", title: "Bomb Squad", tag: "The number climbs. Cash out before it blows.", min: 2, max: 9, Host: BombHost, View: BombView,
     rules: ["A number climbs on everyone’s phone.", "Tap Cash out to lock in the number. If it blows before you cash out, you get nothing.", "Three rounds. Highest total wins."] },
-  { id: "sprint", title: "Sprint", tag: "Six quick challenges. Same ones for everyone.", min: 2, max: 8, Host: SprintHost, View: SprintView,
+  { id: "sprint", title: "Sprint", tag: "Six quick challenges. Same ones for everyone.", min: 2, max: 9, Host: SprintHost, View: SprintView,
     rules: ["Everyone gets the same six quick challenges.", "Wrong taps freeze you for a second.", "First to finish all six wins."] },
 ];

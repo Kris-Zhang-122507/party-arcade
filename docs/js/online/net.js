@@ -7,7 +7,7 @@
 // Both sides get the same events: "roster", "pub", "priv", "act" (host only) and "status".
 
 export const ROOM_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const MAX_PLAYERS = 8;
+const MAX_PLAYERS = 9;
 
 function wsBase(relay) {
   const host = relay.replace(/^[a-z]+:\/\//i, "").replace(/\/.*$/, "");

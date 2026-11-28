@@ -12,14 +12,21 @@ const CROWNS_TO_WIN = 5;
 const app = document.getElementById("app");
 const engine = new Engine(document.getElementById("stage"));
 
-const prefs = load("pa-prefs") || { mode: "one", n: 4, tab: "All" };
+const prefs = Object.assign({ mode: "one", people: 4, bots: 0, tab: "All" }, load("pa-prefs") || {});
+if (prefs.people == null) prefs.people = prefs.n || 4;
+// n = everyone at the table; the computer plays the last `bots` seats
+Object.defineProperty(prefs, "n", { get() { return this.people + this.bots; }, enumerable: false });
+const botSeats = () => Array.from({ length: prefs.bots }, (_, i) => prefs.people + i);
+const fits = (g) => prefs.n <= (g.max || 9);
+const nameOf = (s) => NAMES[s] + (s >= prefs.people ? " (CPU)" : "");
 function load(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }
-function save() { try { localStorage.setItem("pa-prefs", JSON.stringify(prefs)); } catch {} }
+function save() { try { localStorage.setItem("pa-prefs", JSON.stringify({ mode: prefs.mode, people: prefs.people, bots: prefs.bots, tab: prefs.tab })); } catch {} }
 
 let party = null;
 
 // Tonight's leaderboard for one-phone games, kept on this phone.
-const tonight = load("pa-tonight") || { wins: [0, 0, 0, 0], games: 0 };
+const tonight = load("pa-tonight") || { wins: [], games: 0 };
+while (tonight.wins.length < 9) tonight.wins.push(0);
 function saveTonight() { try { localStorage.setItem("pa-tonight", JSON.stringify(tonight)); } catch {} }
 function record(winners) {
   tonight.games++;
@@ -29,7 +36,7 @@ function record(winners) {
 function tonightBoard(highlight = []) {
   const seats = [...Array(prefs.n).keys()].sort((a, b) => tonight.wins[b] - tonight.wins[a]);
   return `<section class="stack"><div class="row between"><span class="label">Tonight’s leaderboard</span><span class="muted small">${tonight.games} ${tonight.games === 1 ? "game" : "games"}</span></div>
-    <div class="board">${seats.map((s) => `<div class="brow ${highlight.includes(s) ? "win" : ""}"><span class="sw" style="background:${COLORS[s]}"></span><span class="nm">${NAMES[s]}</span><span class="sc">${tonight.wins[s]}<span class="muted small" style="font-family:var(--body);font-weight:500"> ${tonight.wins[s] === 1 ? "win" : "wins"}</span></span></div>`).join("")}</div></section>`;
+    <div class="board">${seats.map((s) => `<div class="brow ${highlight.includes(s) ? "win" : ""}"><span class="sw" style="background:${COLORS[s]}"></span><span class="nm">${nameOf(s)}</span><span class="sc">${tonight.wins[s]}<span class="muted small" style="font-family:var(--body);font-weight:500"> ${tonight.wins[s] === 1 ? "win" : "wins"}</span></span></div>`).join("")}</div></section>`;
 }
 
 function show(html) { app.hidden = false; app.innerHTML = html; window.scrollTo(0, 0); }
@@ -46,8 +53,13 @@ function home() {
       ${modeSeg()}
     </section>
     <section class="stack">
-      <span class="label">Players</span>
-      <div class="seg">${[2, 3, 4].map((n) => `<button class="big" data-n="${n}" aria-pressed="${prefs.n === n}">${n}P</button>`).join("")}</div>
+      <span class="label">Players · ${prefs.n} at the table</span>
+      <div class="panel" style="padding:12px 14px;gap:10px">
+        <div class="row between"><span><b>People</b><br><span class="muted small">Up to 4 fits a phone, more needs a tablet</span></span>
+          <span class="row" style="gap:6px"><button class="btn sm" data-ppl="-1" aria-label="Fewer people">−</button><b class="stepnum">${prefs.people}</b><button class="btn sm" data-ppl="1" aria-label="More people">+</button></span></div>
+        <div class="row between"><span><b>Computer players</b><br><span class="muted small">${prefs.people === 1 ? "Solo: play against the computer" : "Fill empty seats"}</span></span>
+          <span class="row" style="gap:6px"><button class="btn sm" data-bot="-1" aria-label="Fewer computer players">−</button><b class="stepnum">${prefs.bots}</b><button class="btn sm" data-bot="1" aria-label="More computer players">+</button></span></div>
+      </div>
     </section>
     <button class="hero-btn" data-party>
       <span><b>Party mode</b><small>Random games · first to ${CROWNS_TO_WIN} crowns</small></span>
@@ -57,17 +69,19 @@ function home() {
       <div class="row between"><span class="label">Games</span><span class="muted small">${LOCAL.length} games</span></div>
       <div class="tabs">${tabs.map((t) => `<button data-tab="${t}" aria-pressed="${prefs.tab === t}">${t}</button>`).join("")}</div>
       <div class="games">${list.map((g, i) => `
-        <button class="game" data-game="${g.id}">
+        <button class="game" data-game="${g.id}" ${fits(g) ? "" : "disabled"}>
           <span class="no" style="color:${CAT_COLOR[g.cat]}">${String(LOCAL.indexOf(g) + 1).padStart(2, "0")}</span>
           <span class="nm">${g.title}<span class="tg">${g.tag}</span></span>
-          <span class="ct">${g.cat}</span>
+          <span class="ct">${fits(g) ? g.cat : "max " + g.max}</span>
         </button>`).join("")}</div>
     </section>
     ${tonight.games ? tonightBoard() + `<button class="btn ghost" data-reset>Reset tonight’s leaderboard</button>` : ""}
     <p class="muted small">Lay the phone flat in the middle of the table. Each player owns a corner, and the players at the top read their side upside down.</p>`);
   const rs = app.querySelector("[data-reset]");
-  if (rs) rs.onclick = async () => { if (await confirmBox("Reset the leaderboard?", "Everyone’s wins go back to 0.", "Reset")) { tonight.wins = [0, 0, 0, 0]; tonight.games = 0; saveTonight(); home(); } };
-  app.querySelectorAll("[data-n]").forEach((b) => (b.onclick = () => { prefs.n = +b.dataset.n; save(); home(); }));
+  if (rs) rs.onclick = async () => { if (await confirmBox("Reset the leaderboard?", "Everyone’s wins go back to 0.", "Reset")) { tonight.wins = Array(9).fill(0); tonight.games = 0; saveTonight(); home(); } };
+  const fix = () => { prefs.people = Math.max(1, Math.min(9, prefs.people)); prefs.bots = Math.max(prefs.people === 1 ? 1 : 0, Math.min(9 - prefs.people, prefs.bots)); };
+  app.querySelectorAll("[data-ppl]").forEach((b) => (b.onclick = () => { prefs.people += +b.dataset.ppl; if (prefs.people === 1 && prefs.bots === 0) prefs.bots = 3; fix(); save(); home(); }));
+  app.querySelectorAll("[data-bot]").forEach((b) => (b.onclick = () => { prefs.bots += +b.dataset.bot; fix(); save(); home(); }));
   app.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { prefs.tab = b.dataset.tab; save(); home(); }));
   app.querySelectorAll("[data-game]").forEach((b) => (b.onclick = () => intro(LOCAL.find((g) => g.id === b.dataset.game))));
   app.querySelector("[data-party]").onclick = startParty;
@@ -90,7 +104,7 @@ function setMode(m) { prefs.mode = m; save(); home(); }
 /* ---------- One game ---------- */
 function intro(def, opts = {}) {
   show(`
-    <div class="top"><button class="back" data-back>${opts.party ? "← Quit party" : "← Games"}</button><span class="label">${prefs.n} players</span></div>
+    <div class="top"><button class="back" data-back>${opts.party ? "← Quit party" : "← Games"}</button><span class="label">${prefs.people} ${prefs.people === 1 ? "person" : "people"}${prefs.bots ? " + " + prefs.bots + " CPU" : ""}</span></div>
     ${opts.party ? boardHtml(opts.party, def) : ""}
     <section class="stack">
       <span class="kicker">${opts.party ? "Next game" : def.cat}</span>
@@ -114,7 +128,7 @@ function intro(def, opts = {}) {
 function play(def, done) {
   app.hidden = true;
   engine.onPause = () => pauseMenu(def, done);
-  engine.start(def, prefs.n, done);
+  engine.start(def, prefs.n, done, botSeats());
 }
 
 function pauseMenu(def, done) {
@@ -133,7 +147,7 @@ function pauseMenu(def, done) {
 function result(def, r) {
   const ws = r.winners;
   record(ws);
-  const head = !ws.length ? "No winner" : ws.length === prefs.n ? "Draw" : ws.map((s) => NAMES[s]).join(" + ") + (ws.length === 1 ? " wins" : " win");
+  const head = !ws.length ? "No winner" : ws.length === prefs.n ? "Draw" : ws.map(nameOf).join(" + ") + (ws.length === 1 ? " wins" : " win");
   show(`
     <div class="top"><button class="back" data-back>← Games</button></div>
     <section class="stack"><span class="kicker">${def.title}</span><h2 class="title" style="color:${ws.length === 1 ? COLORS[ws[0]] : "var(--ink)"}">${esc(head)}</h2>${r.note ? `<p class="muted">${esc(r.note)}</p>` : ""}</section>
@@ -151,7 +165,8 @@ function startParty() {
   partyNext();
 }
 function partyNext(skipId) {
-  const pool = LOCAL.filter((g) => !party.recent.includes(g.id) && g.id !== skipId);
+  let pool = LOCAL.filter((g) => fits(g) && !party.recent.includes(g.id) && g.id !== skipId);
+  if (!pool.length) pool = LOCAL.filter(fits);
   const def = pool[Math.floor(Math.random() * pool.length)];
   party.recent = [...party.recent, def.id].slice(-8);
   party.next = def;
@@ -170,11 +185,11 @@ function partyResult(def, r) {
 function partyBoard() { intro(party.next, { party }); }
 
 function boardHtml(p) {
-  const last = p.last ? `<p class="muted small">Last game: <b style="color:var(--ink)">${p.last.title}</b> · ${p.last.winners.length ? p.last.winners.map((s) => NAMES[s]).join(" + ") + " got a crown" : "no crown"}</p>` : "";
+  const last = p.last ? `<p class="muted small">Last game: <b style="color:var(--ink)">${p.last.title}</b> · ${p.last.winners.length ? p.last.winners.map(nameOf).join(" + ") + " got a crown" : "no crown"}</p>` : "";
   return `<section class="stack">
     <div class="row between"><span class="label">Party · first to ${CROWNS_TO_WIN}</span><span class="muted small">Game ${p.played + 1}</span></div>
     <div class="board">${p.crowns.map((c, s) => `
-      <div class="brow ${p.last && p.last.winners.includes(s) ? "win" : ""}"><span class="sw" style="background:${COLORS[s]}"></span><span class="nm">${NAMES[s]}</span>
+      <div class="brow ${p.last && p.last.winners.includes(s) ? "win" : ""}"><span class="sw" style="background:${COLORS[s]}"></span><span class="nm">${nameOf(s)}</span>
       <span class="crowns">${Array.from({ length: CROWNS_TO_WIN }, (_, i) => `<i class="${i < c ? "on" : ""}"></i>`).join("")}</span></div>`).join("")}</div>
     ${last}</section>`;
 }
@@ -183,7 +198,7 @@ function partyOver() {
   const ws = party.crowns.map((c, s) => (c === best ? s : -1)).filter((s) => s >= 0);
   show(`
     <section class="stack"><span class="kicker">Party over · ${party.played} games</span>
-    <h2 class="title" style="color:${COLORS[ws[0]]}">${ws.map((s) => NAMES[s]).join(" + ")} ${ws.length > 1 ? "win" : "wins"}</h2></section>
+    <h2 class="title" style="color:${COLORS[ws[0]]}">${ws.map(nameOf).join(" + ")} ${ws.length > 1 ? "win" : "wins"}</h2></section>
     ${boardHtml({ ...party, last: null })}
     <button class="btn primary wide" data-again>New party</button>
     <button class="btn wide" data-home>Back to games</button>`);

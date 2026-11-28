@@ -150,3 +150,9 @@ details.panel summary { cursor: pointer; }
 .seat-row .mv button { width: 40px; height: 36px; background: var(--panel-2); border: 1px solid var(--line); clip-path: var(--notch); }
 .seat-row .mv button:disabled { opacity: 0.25; }
 .ready-tick { font-family: var(--display); font-weight: 700; font-size: 13px; letter-spacing: 1px; }
+
+.stepnum { min-width: 2ch; text-align: center; font-family: var(--display); font-size: 22px; }
+.btn.sm { min-height: 40px; min-width: 44px; padding: 4px 10px; font-size: 18px; }
+.game:disabled { opacity: 0.35; }
+button, .live, #stage { touch-action: manipulation; }
+#stage { touch-action: none; }

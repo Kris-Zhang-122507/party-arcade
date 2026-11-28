@@ -2,8 +2,8 @@
 
 Party minigames for phones.
 
-- **One phone:** lay a phone or tablet flat on the table. 2–4 players each own a corner and play 21 quick minigames (Quick Draw, Tug of War, Sumo, Greedy Jar…). Party mode picks games at random until someone has 5 crowns. Works offline once the page has loaded.
-- **Each phone:** one person creates a room and everyone else joins with a 6-character code or an invite link. 10 live games (Hot Potato, Musical Chairs, Paint War, Bomb Squad…) for 2–8 players. Needs internet.
+- **One phone:** lay a phone or tablet flat on the table. 2–9 players each get a zone (corners for up to 4, strips round the edges for more, best on a tablet) and play 21 quick minigames (Quick Draw, Tug of War, Sumo, Greedy Jar…). Computer players can fill empty seats, or play against you solo. Party mode picks games at random until someone has 5 crowns. Works offline once the page has loaded.
+- **Each phone:** one person creates a room and everyone else joins with a 6-character code or an invite link. 9 live games (Hot Potato, Musical Chairs, Paint War, Bomb Squad…) for 2–9 players. Needs internet.
 
 The site is plain files in `docs/`, hosted on GitHub Pages. The live games go through a small relay, a Cloudflare Worker in `relay/`. It passes messages between phones and stores nothing.
 
@@ -37,7 +37,7 @@ Then open http://localhost:8000. To test the live games, also run `npx wrangler 
 
 ## How it's built
 
-- `docs/js/local/`: the one-phone engine (`engine.js`) and the minigames (`reflex.js`, `arcade.js`, `luck.js`). Each minigame is a class that extends `Mini`.
+- `docs/js/local/`: the one-phone engine (`engine.js`), the drawings (`sprites.js`) and the minigames (`reflex.js`, `arcade.js`, `luck.js`). Each minigame is a class that extends `Mini`, with a `bot()` method for computer players.
 - `relay/worker.js`: the relay. Each room is a Durable Object that passes messages between the host and the guests.
 - `docs/js/online/net.js`: talks to the relay. The relay only knows a host and guests, so the host's phone keeps the player list, runs the game and is the clock everyone syncs to.
 - `docs/js/online/online.js`: rooms and the lobby. `live1.js` and `live2.js` hold the live games. Each one has a `Host` class (the rules, on the host's phone) and a `View` class (what every phone shows).
