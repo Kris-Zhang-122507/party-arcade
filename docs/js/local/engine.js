@@ -261,7 +261,13 @@ export class Engine {
     const s = this.regionOf(px, py);
     if (s < 0 || this.bots.has(s)) return;
     const [sx, sy] = this.toLocal(s, px, py);
-    const b = this.def.Game.buttons === 2 && sx >= this.seat[s].lw / 2 ? 1 : 0;
+    // With two buttons, everything left of the gap between them is the first button and
+    // everything right of it is the second (the buttons don't always sit in the middle).
+    let b = 0;
+    if (this.def.Game.buttons === 2) {
+      const r0 = this.buttonRect(s, 0), r1 = this.buttonRect(s, 1);
+      b = sx >= (r0.x + r0.w + r1.x) / 2 ? 1 : 0;
+    }
     this.pointers.set(ev.pointerId, { s, b });
     this.held[s][b] = true;
     if (this.phase === "play" && !this.game.out[s]) this.game.press(s, b, sx, sy);
