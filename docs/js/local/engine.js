@@ -93,6 +93,7 @@ export class Engine {
     this.onResize = () => this.resize();
     this.onDown = (ev) => this.down(ev);
     this.onUp = (ev) => this.up(ev);
+    this.onMove = (ev) => this.move(ev);
   }
 
   // bots: seat numbers played by the computer
@@ -107,6 +108,7 @@ export class Engine {
     this.resize();
     window.addEventListener("resize", this.onResize);
     this.cv.addEventListener("pointerdown", this.onDown);
+    this.cv.addEventListener("pointermove", this.onMove);
     window.addEventListener("pointerup", this.onUp);
     window.addEventListener("pointercancel", this.onUp);
     this.game = new def.Game(this);
@@ -123,6 +125,7 @@ export class Engine {
     cancelAnimationFrame(this.raf);
     window.removeEventListener("resize", this.onResize);
     this.cv.removeEventListener("pointerdown", this.onDown);
+    this.cv.removeEventListener("pointermove", this.onMove);
     window.removeEventListener("pointerup", this.onUp);
     window.removeEventListener("pointercancel", this.onUp);
     this.pointers.clear();
@@ -259,6 +262,12 @@ export class Engine {
     if (px >= pr.x && px < pr.x + pr.w && py > pr.y && py < pr.y + pr.h && this.phase !== "done") { this.togglePause(); return; }
     if (this.paused) return;
     if (this.phase === "done" && this.clock > 1.2) { this.close(); return; }
+    // Games like Pool take touches anywhere on the screen (screen coordinates).
+    if (this.def.Game.raw) {
+      this.pointers.set(ev.pointerId, { raw: true });
+      if (this.phase === "play") this.game.touch("down", px, py);
+      return;
+    }
     const s = this.regionOf(px, py);
     if (s < 0 || this.bots.has(s)) return;
     const [sx, sy] = this.toLocal(s, px, py);
@@ -274,10 +283,16 @@ export class Engine {
     if (this.phase === "play" && !this.game.out[s]) this.game.press(s, b, sx, sy);
   }
 
+  move(ev) {
+    const p = this.pointers.get(ev.pointerId);
+    if (p && p.raw && this.phase === "play") this.game.touch("move", ev.clientX, ev.clientY);
+  }
+
   up(ev) {
     const p = this.pointers.get(ev.pointerId);
     if (!p) return;
     this.pointers.delete(ev.pointerId);
+    if (p.raw) { if (this.phase === "play") this.game.touch("up", ev.clientX, ev.clientY); return; }
     const still = [...this.pointers.values()].some((q) => q.s === p.s && q.b === p.b);
     if (!still) this.held[p.s][p.b] = false;
     if (this.phase === "play" && !this.game.out[p.s] && !still) this.game.release(p.s, p.b);
@@ -395,14 +410,14 @@ export class Engine {
     const align = z.align === "L" ? "left" : z.align === "R" ? "right" : "center";
     const tx = z.align === "L" ? this.pad : z.align === "R" ? z.lw - this.pad : z.lw / 2;
     const name = "P" + (s + 1) + " · " + NAMES[s].toUpperCase() + (bot ? " · CPU" : "");
-    let y = r0.y - 12;
+    let y = nb ? r0.y - 12 : r0.y + r0.h - 2;
     if (this.compact) {
       this.text(g, name + (G.score ? "   " + G.score[s] : ""), tx, y - 4, { size: 12, color: G.out[s] ? MUTED : col, align, spacing: 1 });
-      if (G.status[s]) this.text(g, G.status[s], tx, y - 22, { size: 13, color: INK, align });
+      if (G.status[s]) this.text(g, G.status[s], tx, y - 22, { size: Math.min(13, (z.lw - this.pad * 2) / (G.status[s].length * 0.6)), color: INK, align });
     } else {
       if (G.score) { this.text(g, String(G.score[s]), tx, y - 14, { size: 30, color: INK, align }); y -= 36; }
       this.text(g, name, tx, y - 6, { size: 12, color: G.out[s] ? MUTED : col, align, spacing: 2 });
-      if (G.status[s]) this.text(g, G.status[s], tx, y - 28, { size: 16, color: INK, align, spacing: 1 });
+      if (G.status[s]) this.text(g, G.status[s], tx, y - 28, { size: Math.min(16, (z.lw - this.pad * 2) / (G.status[s].length * 0.68)), color: INK, align, spacing: 1 });
     }
     g.restore();
   }

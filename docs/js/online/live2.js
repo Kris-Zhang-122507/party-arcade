@@ -1,5 +1,5 @@
-import { HostBase, View, rand, randi, pick, shuffle, buzz, audioCtx } from "./base.js?v=202611291153";
-import { esc } from "../ui.js?v=202611291153";
+import { HostBase, View, rand, randi, pick, shuffle, buzz, audioCtx } from "./base.js?v=202611291228";
+import { esc } from "../ui.js?v=202611291228";
 
 /* =========================================================
    Memory Streak: the pattern grows each round.

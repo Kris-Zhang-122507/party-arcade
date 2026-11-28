@@ -1,16 +1,18 @@
-import { Engine, COLORS, NAMES } from "./local/engine.js?v=202611291153";
-import { REFLEX } from "./local/reflex.js?v=202611291153";
-import { ARCADE } from "./local/arcade.js?v=202611291153";
-import { LUCK } from "./local/luck.js?v=202611291153";
-import { mountOnline } from "./online/online.js?v=202611291153";
-import { h, esc, toast, confirmBox } from "./ui.js?v=202611291153";
+import { Engine, COLORS, NAMES } from "./local/engine.js?v=202611291228";
+import { REFLEX } from "./local/reflex.js?v=202611291228";
+import { ARCADE } from "./local/arcade.js?v=202611291228";
+import { LUCK } from "./local/luck.js?v=202611291228";
+import { POOL } from "./local/pool.js?v=202611291228";
+import { mountOnline } from "./online/online.js?v=202611291228";
+import { h, esc, toast, confirmBox } from "./ui.js?v=202611291228";
 
-const LOCAL = [...REFLEX.filter((g) => g.cat === "Reflex"), ...ARCADE, ...LUCK, ...REFLEX.filter((g) => g.cat !== "Reflex")];
+const LOCAL = [...REFLEX.filter((g) => g.cat === "Reflex"), ...ARCADE, ...POOL, ...LUCK, ...REFLEX.filter((g) => g.cat !== "Reflex")];
 const CAT_COLOR = { Reflex: "var(--p0)", Arcade: "var(--p1)", Luck: "var(--p3)" };
 const CROWNS_TO_WIN = 5;
 
 const app = document.getElementById("app");
 const engine = new Engine(document.getElementById("stage"));
+if (location.search.includes("debug")) window.__pa = engine;
 
 const prefs = Object.assign({ mode: "one", people: 4, bots: 0, tab: "All" }, load("pa-prefs") || {});
 if (prefs.people == null) prefs.people = prefs.n || 4;

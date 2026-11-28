@@ -1,5 +1,5 @@
-import { Mini, COLORS, INK, MUTED, LINE, rand, randi, pick, clamp, dist, sfx, buzz } from "./engine.js?v=202611291153";
-import { hippo, snack, sumo, cannon, castle, cannonball, boom, penguin, runner, shade } from "./sprites.js?v=202611291153";
+import { Mini, COLORS, INK, MUTED, LINE, rand, randi, pick, clamp, dist, sfx, buzz } from "./engine.js?v=202611291228";
+import { hippo, snack, sumo, cannon, castle, cannonball, boom, penguin, runner, shade } from "./sprites.js?v=202611291228";
 
 const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
@@ -322,85 +322,6 @@ class Sprint extends Mini {
   }
 }
 
-/* ---------------- Cannon Duel ---------------- */
-class CannonDuel extends Mini {
-  static labels = ["FIRE"];
-  init() {
-    const e = this.e;
-    this.size = e.ar * 0.17 * Math.max(0.7, e.spread);
-    this.c = this.seats.map((s) => { const a = e.seat[s].angle; return { x: e.cx + Math.cos(a) * e.ar * 0.8, y: e.cy + Math.sin(a) * e.ar * 0.8, hp: 3, aim: a + Math.PI + rand(-1, 1), spin: rand(1, 1.4) * (Math.random() < 0.5 ? 1 : -1), charge: -1, reload: 0 }; });
-    this.score = this.c.map((c) => c.hp);
-    this.shells = []; this.booms = []; this.wind = 0; this.windT = 0; this.left = 70;
-  }
-  active(s) { return this.c[s].reload <= 0 || this.c[s].charge >= 0; }
-  press(s) { const c = this.c[s]; if (c.reload <= 0) c.charge = 0; }
-  release(s) {
-    const c = this.c[s];
-    if (c.charge < 0) return;
-    const p = 0.25 + c.charge * 0.75, R = this.e.ar * 1.7 * p;
-    const tx = c.x + Math.cos(c.aim) * R + this.wind * this.e.ar * 0.45 * p, ty = c.y + Math.sin(c.aim) * R;
-    this.shells.push({ s, fx: c.x + Math.cos(c.aim) * this.size, fy: c.y + Math.sin(c.aim) * this.size, tx, ty, t: 0 });
-    c.charge = -1; c.reload = 1.1; sfx("pop");
-  }
-  bot(s) {
-    const c = this.c[s], a = this.ai(s);
-    if (c.charge < 0 && c.reload > 0) return;
-    if (a.tgt == null || this.out[a.tgt]) { const others = this.alive().filter((o) => o !== s); if (!others.length) return; a.tgt = pick(others); }
-    const t = this.c[a.tgt];
-    // allow for the wind: aim at a point upwind of the target
-    const d0 = dist(c.x, c.y, t.x, t.y), p0 = clamp((d0 / (this.e.ar * 1.7) - 0.25) / 0.75, 0, 1);
-    const ax = t.x - this.wind * this.e.ar * 0.45 * (0.25 + 0.75 * p0), ay = t.y;
-    const d = dist(c.x, c.y, ax, ay), want = Math.atan2(ay - c.y, ax - c.x);
-    if (a.noise == null) a.noise = rand(-0.07, 0.07);
-    const p = clamp((d / (this.e.ar * 1.7) - 0.25) / 0.75, 0, 1) + a.noise;
-    if (c.charge < 0) {
-      // start charging so the barrel swings onto the target just as the charge is right
-      let lead = angDiff(want, c.aim) / c.spin;
-      if (lead < 0) lead += (Math.PI * 2) / Math.abs(c.spin);
-      if (Math.abs(lead - p * 1.1) < 0.08) this.hold(s, 0, true);
-    } else if (c.charge >= p || c.charge >= 1) { this.hold(s, 0, false); a.tgt = null; a.noise = null; }
-  }
-  update(dt) {
-    const e = this.e;
-    this.left -= dt;
-    if (this.left <= 0) { this.score = this.c.map((c) => c.hp); return this.endByScore("Time’s up"); }
-    this.windT -= dt;
-    if (this.windT <= 0) { this.wind = rand(-1, 1); this.windT = 6; }
-    this.c.forEach((c, s) => {
-      if (this.out[s]) return;
-      c.aim += c.spin * dt; c.reload -= dt;
-      if (c.charge >= 0) c.charge = Math.min(1, c.charge + dt / 1.1);
-    });
-    this.shells.forEach((sh) => { sh.t += dt / 0.7; });
-    this.shells.filter((sh) => sh.t >= 1).forEach((sh) => {
-      this.c.forEach((c, s) => {
-        if (s === sh.s || this.out[s]) return;
-        if (dist(c.x, c.y, sh.tx, sh.ty) < e.ar * 0.2) { c.hp--; this.score[s] = c.hp; this.status[s] = "HIT"; sfx("hit"); buzz(60); if (c.hp <= 0) this.knockOut(s); }
-      });
-      this.booms.push({ x: sh.tx, y: sh.ty, t: 1 });
-    });
-    this.shells = this.shells.filter((sh) => sh.t < 1);
-    this.booms = this.booms.map((b) => ({ ...b, t: b.t - dt / 0.5 })).filter((b) => b.t > 0);
-  }
-  draw(g) {
-    const e = this.e;
-    g.beginPath(); g.arc(e.cx, e.cy, e.ar * 1.02, 0, Math.PI * 2); g.fillStyle = "#1E2A1E"; g.fill();
-    g.strokeStyle = "#2B3B2B"; g.lineWidth = 2; for (let i = 0; i < 14; i++) { const a = i * 2.4, d = (i * 37) % (e.ar * 0.9); g.beginPath(); g.moveTo(e.cx + Math.cos(a) * d, e.cy + Math.sin(a) * d); g.lineTo(e.cx + Math.cos(a) * d + 4, e.cy + Math.sin(a) * d - 6); g.stroke(); }
-    this.c.forEach((c, s) => {
-      if (this.out[s]) { boom(g, c.x, c.y, this.size * 0.7, 0.25); return; }
-      const back = Math.atan2(c.y - e.cy, c.x - e.cx);
-      castle(g, c.x + Math.cos(back) * this.size * 0.95, c.y + Math.sin(back) * this.size * 0.95, this.size * 0.9, COLORS[s], c.hp, 3, e.clock + s);
-      cannon(g, c.x, c.y, c.aim, this.size * 0.68, COLORS[s], c.charge);
-    });
-    this.shells.forEach((sh) => {
-      const x = sh.fx + (sh.tx - sh.fx) * sh.t, y = sh.fy + (sh.ty - sh.fy) * sh.t, hgt = Math.sin(sh.t * Math.PI) * 30;
-      cannonball(g, x, y - hgt, 5 + Math.sin(sh.t * Math.PI) * 4, hgt);
-    });
-    this.booms.forEach((b) => boom(g, b.x, b.y, e.ar * 0.2, b.t));
-    e.both(g, () => e.text(g, "WIND " + (this.wind < -0.1 ? "◀".repeat(Math.ceil(-this.wind * 3)) : this.wind > 0.1 ? "▶".repeat(Math.ceil(this.wind * 3)) : "–"), e.cx, e.cy + e.ar * 0.12, { size: 13, color: MUTED, spacing: 2 }));
-  }
-}
-
 /* ---------------- Curling Penguins ---------------- */
 class Curling extends Mini {
   static labels = ["SLIDE"];
@@ -470,54 +391,83 @@ class Curling extends Mini {
 }
 
 /* ---------------- Hungry Hippos ---------------- */
-const SNACKS = ["donut", "melon", "cherry"];
+// Like the board game: marbles pour into the pit and everyone mashes to lunge their
+// hippo's head out and gobble them. Three waves, most marbles wins.
 class Hippos extends Mini {
   static labels = ["CHOMP"];
-  init() { this.score = this.seats.map(() => 0); this.snacks = []; this.chomp = this.seats.map(() => 0); this.cool = this.seats.map(() => 0); this.left = 30; this.spawn = 0; this.mr = this.e.ar * 0.24 * this.e.spread; }
-  mouth(s) { const e = this.e, a = e.seat[s].angle; return [e.cx + Math.cos(a) * e.ar * 0.8, e.cy + Math.sin(a) * e.ar * 0.8]; }
-  active(s) { return this.cool[s] <= 0; }
-  inMouth(s) { const [mx, my] = this.mouth(s); return this.snacks.filter((k) => dist(k.x, k.y, mx, my) < this.mr); }
-  press(s) {
-    if (this.cool[s] > 0) return;
-    this.cool[s] = 0.45; this.chomp[s] = 0.25;
-    const got = this.inMouth(s);
-    if (!got.length) return;
-    const pts = got.reduce((t, k) => t + (k.kind === "chilli" ? -2 : 1), 0);
-    this.snacks = this.snacks.filter((k) => !got.includes(k));
-    this.score[s] += pts; this.status[s] = (pts > 0 ? "+" : "") + pts; sfx(pts > 0 ? "blip" : "hit");
+  init() {
+    this.score = this.seats.map(() => 0); this.wave = 0; this.marbles = []; this.pause = 1;
+    this.ext = this.seats.map(() => 0); this.dir = this.seats.map(() => 0); this.ate = this.seats.map(() => 0);
+    this.mr = this.e.ar * 0.2 * this.e.spread; this.br = this.e.ar * 0.045;
   }
-  bot(s) {
-    if (this.cool[s] > 0) return;
-    const got = this.inMouth(s);
-    if (got.length && got.reduce((t, k) => t + (k.kind === "chilli" ? -2 : 1), 0) > 0 && Math.random() < 0.25) this.tap(s);
+  // head position: resting at the pit edge, lunging in towards the middle
+  head(s) { const e = this.e, a = e.seat[s].angle, d = e.ar * (0.95 - this.ext[s] * 0.42); return [e.cx + Math.cos(a) * d, e.cy + Math.sin(a) * d, a]; }
+  press(s) { if (this.dir[s] <= 0) this.dir[s] = 1; sfx("tick"); }
+  bot(s, dt) {
+    const a = this.ai(s), e = this.e, ang = e.seat[s].angle;
+    a.t -= dt;
+    if (a.t > 0) return;
+    const near = this.marbles.some((m) => { const d = dist(m.x, m.y, e.cx, e.cy), da = Math.abs(Math.atan2(Math.sin(Math.atan2(m.y - e.cy, m.x - e.cx) - ang), Math.cos(Math.atan2(m.y - e.cy, m.x - e.cx) - ang))); return da < 0.5 && d > e.ar * 0.4; });
+    a.t = near ? rand(0.16, 0.3) : rand(0.4, 0.9);
+    if (near || Math.random() < 0.3) this.tap(s);
+  }
+  newWave() {
+    this.wave++;
+    const e = this.e, n = 10 + this.n * 2;
+    for (let i = 0; i < n; i++) {
+      const a = rand(0, 6.28), sp = e.ar * rand(0.4, 1.1);
+      this.marbles.push({ x: e.cx + rand(-5, 5), y: e.cy + rand(-5, 5), vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, gold: i === 0, c: pick(["#ECECEF", "#FF7AC6", "#7FD3FF", "#B9E86A", "#FF9F43"]) });
+    }
+    sfx("go");
   }
   update(dt) {
     const e = this.e;
-    this.left -= dt;
-    if (this.left <= 0) return this.endByScore();
-    this.spawn -= dt;
-    if (this.spawn <= 0 && this.snacks.length < 7 + this.n) {
-      const a = rand(0, 6.28), sp = e.ar * rand(0.5, 0.9);
-      this.snacks.push({ x: e.cx, y: e.cy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, kind: Math.random() < 0.2 ? "chilli" : pick(SNACKS), spin: rand(0, 6), vs: rand(-3, 3) });
-      this.spawn = rand(0.3, 0.8);
+    if (this.pause > 0) { this.pause -= dt; if (this.pause <= 0) { if (this.wave >= 3) return this.endByScore("Most marbles"); this.newWave(); } }
+    this.seats.forEach((s) => {
+      if (this.dir[s] > 0) { this.ext[s] += dt / 0.11; if (this.ext[s] >= 1) { this.ext[s] = 1; this.dir[s] = -1; } }
+      else if (this.dir[s] < 0) { this.ext[s] -= dt / 0.16; if (this.ext[s] <= 0) { this.ext[s] = 0; this.dir[s] = 0; } }
+      this.ate[s] = Math.max(0, this.ate[s] - dt);
+      if (this.ext[s] > 0.35) {
+        const [hx, hy] = this.head(s);
+        const before = this.marbles.length;
+        this.marbles = this.marbles.filter((m) => {
+          if (dist(m.x, m.y, hx, hy) < this.mr * 0.8) { this.score[s] += m.gold ? 3 : 1; this.ate[s] = 0.2; return false; }
+          return true;
+        });
+        if (this.marbles.length < before) { sfx("blip"); this.status[s] = "+" + (before - this.marbles.length); }
+      }
+    });
+    for (const m of this.marbles) {
+      m.x += m.vx * dt; m.y += m.vy * dt; m.vx *= Math.exp(-0.25 * dt); m.vy *= Math.exp(-0.25 * dt);
+      const dx = m.x - e.cx, dy = m.y - e.cy, d = Math.hypot(dx, dy);
+      if (d > e.ar * 0.92) { const nx = dx / d, ny = dy / d, dot = m.vx * nx + m.vy * ny; if (dot > 0) { m.vx -= 2 * dot * nx; m.vy -= 2 * dot * ny; } m.x = e.cx + nx * e.ar * 0.92; m.y = e.cy + ny * e.ar * 0.92; }
+      // keep things rolling so marbles don't stall in the middle
+      if (Math.hypot(m.vx, m.vy) < e.ar * 0.25) { m.vx += rand(-1, 1) * e.ar * 0.5 * dt * 4; m.vy += rand(-1, 1) * e.ar * 0.5 * dt * 4; }
     }
-    for (const k of this.snacks) {
-      k.x += k.vx * dt; k.y += k.vy * dt; k.spin += k.vs * dt;
-      const dx = k.x - e.cx, dy = k.y - e.cy, d = Math.hypot(dx, dy);
-      if (d > e.ar * 0.95) { const nx = dx / d, ny = dy / d, dot = k.vx * nx + k.vy * ny; k.vx -= 2 * dot * nx; k.vy -= 2 * dot * ny; k.x = e.cx + nx * e.ar * 0.94; k.y = e.cy + ny * e.ar * 0.94; }
+    for (let i = 0; i < this.marbles.length; i++) for (let j = i + 1; j < this.marbles.length; j++) {
+      const a = this.marbles[i], b = this.marbles[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+      if (d > 0 && d < this.br * 2) { const nx = dx / d, ny = dy / d, rel = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny; if (rel > 0) { a.vx -= rel * nx; a.vy -= rel * ny; b.vx += rel * nx; b.vy += rel * ny; } }
     }
-    this.chomp = this.chomp.map((c) => Math.max(0, c - dt)); this.cool = this.cool.map((c) => Math.max(0, c - dt));
+    if (this.wave > 0 && !this.marbles.length && this.pause <= 0) this.pause = 1.2;
   }
   draw(g) {
     const e = this.e;
-    g.beginPath(); g.arc(e.cx, e.cy, e.ar, 0, Math.PI * 2); g.fillStyle = "#2A3550"; g.fill();
-    g.lineWidth = 8; g.strokeStyle = "#3A4A70"; g.stroke();
-    this.snacks.forEach((k) => snack(g, k.x, k.y, e.ar * 0.05, k.kind, k.spin));
+    g.beginPath(); g.arc(e.cx, e.cy, e.ar * 1.02, 0, Math.PI * 2); g.fillStyle = "#FFC93C"; g.fill();
+    g.beginPath(); g.arc(e.cx, e.cy, e.ar * 0.95, 0, Math.PI * 2); g.fillStyle = "#2A3550"; g.fill();
+    g.beginPath(); g.arc(e.cx, e.cy, e.ar * 0.16, 0, Math.PI * 2); g.fillStyle = "#3A4A70"; g.fill();
+    for (const m of this.marbles) {
+      g.beginPath(); g.arc(m.x + 2, m.y + 3, this.br, 0, 7); g.fillStyle = "rgba(0,0,0,0.35)"; g.fill();
+      g.beginPath(); g.arc(m.x, m.y, this.br, 0, 7); g.fillStyle = m.gold ? "#FFC93C" : m.c; g.fill();
+      g.beginPath(); g.arc(m.x - this.br * 0.35, m.y - this.br * 0.35, this.br * 0.35, 0, 7); g.fillStyle = "rgba(255,255,255,0.6)"; g.fill();
+    }
     this.seats.forEach((s) => {
-      const [mx, my] = this.mouth(s), a = e.seat[s].angle, open = this.chomp[s] > 0 ? 0 : 0.6 + Math.sin(e.clock * 5 + s) * 0.15;
-      hippo(g, mx + Math.cos(a) * this.mr * 0.9, my + Math.sin(a) * this.mr * 0.9, a + Math.PI, this.mr * 1.05, COLORS[s], open);
+      const [hx, hy, a] = this.head(s), r = this.mr * 1.05;
+      // neck back to the edge
+      const bx = e.cx + Math.cos(a) * e.ar * 1.05, by = e.cy + Math.sin(a) * e.ar * 1.05;
+      g.strokeStyle = shade(COLORS[s], -0.3); g.lineWidth = r * 1.1; g.lineCap = "round"; g.beginPath(); g.moveTo(bx, by); g.lineTo(hx, hy); g.stroke();
+      hippo(g, hx + Math.cos(a) * r * 0.5, hy + Math.sin(a) * r * 0.5, a + Math.PI, r, COLORS[s], this.dir[s] > 0 ? 1 : this.ate[s] > 0 ? 0 : 0.35);
     });
-    e.both(g, () => e.text(g, Math.ceil(this.left) + "s · red chillies −2", e.cx, e.cy + 14, { size: 12, color: MUTED, spacing: 1 }));
+    e.both(g, () => e.text(g, this.pause > 0 && this.wave < 3 ? "WAVE " + (this.wave + 1) + " INCOMING" : "WAVE " + this.wave + " OF 3 · GOLD = 3", e.cx, e.cy + e.ar * 0.24, { size: 11, color: "#ECECEF", spacing: 2 }));
   }
 }
 
@@ -532,10 +482,8 @@ export const ARCADE = [
     rules: ["Each player defends one side of the box with a paddle.", "Hold the arrows to slide your paddle.", "Let the ball past and you lose a life. Lose 3 and your side becomes a wall."] },
   { id: "sprint", title: "Sprint", cat: "Arcade", tag: "Alternate your two buttons to run. Don’t double-tap.", Game: Sprint,
     rules: ["Tap your L and R buttons one after the other to run.", "Tap the same one twice in a row and you trip for a moment.", "First to the middle wins."] },
-  { id: "cannon", title: "Cannon Duel", cat: "Arcade", tag: "Hold to charge, let go to fire. Mind the wind.", Game: CannonDuel, max: 6,
-    rules: ["Your cannon swings round on its own.", "Hold to charge, let go to fire where it’s pointing. Longer hold, longer shot.", "Wind pushes your shots sideways. Three hits and your castle’s gone."] },
   { id: "curling", title: "Curling Penguins", cat: "Arcade", tag: "Slide your penguins closest to the centre.", Game: Curling, max: 6,
     rules: ["You get 2 penguins.", "Hold to charge (the power goes up and down), let go to slide. Gentle wins.", "Knock others away if you like. Closest penguin to the centre wins."] },
-  { id: "hippos", title: "Hungry Hippos", cat: "Arcade", tag: "Chomp the snacks that roll into your mouth.", Game: Hippos,
-    rules: ["Snacks bounce around the middle.", "Tap to chomp when they’re in front of your hippo.", "Snacks +1, red chillies −2. Most points after 30 seconds wins."] },
+  { id: "hippos", title: "Hungry Hippos", cat: "Arcade", tag: "Marbles pour in. Mash to lunge and gobble them.", Game: Hippos,
+    rules: ["Marbles pour into the pit in three waves.", "Every tap lunges your hippo’s head into the pit to gobble any marbles it reaches. Mash!", "Gold marbles are worth 3. Most marbles after three waves wins."] },
 ];

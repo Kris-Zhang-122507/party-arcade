@@ -1,5 +1,5 @@
-import { Mini, COLORS, INK, MUTED, LINE, rand, randi, pick, clamp, dist, sfx, buzz } from "./engine.js?v=202611291153";
-import { fish, critter, shade } from "./sprites.js?v=202611291153";
+import { Mini, COLORS, INK, MUTED, LINE, rand, randi, pick, clamp, dist, sfx, buzz } from "./engine.js?v=202611291228";
+import { fish, critter, shade } from "./sprites.js?v=202611291228";
 
 const CLR = { RED: "#FF5A4E", BLUE: "#4D8DFF", YELLOW: "#FFC93C", GREEN: "#3DDC84", PINK: "#FF7AC6" };
 const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
@@ -193,59 +193,113 @@ class OddOneOut extends Mini {
 }
 
 /* ---------------- Fishing ---------------- */
+// Wait for a bite, tap fast to hook it, then reel while the fish rests.
+// Reeling while it pulls adds strain; three strains and the line snaps.
+const CATCH = {
+  minnow: { name: "MINNOW", val: 1, need: 4, pull: [0.3, 0.6], rest: [0.6, 1.0], r: 0.6, kind: "fish" },
+  trout: { name: "TROUT", val: 2, need: 7, pull: [0.4, 0.9], rest: [0.55, 0.95], r: 0.85, kind: "fish" },
+  salmon: { name: "SALMON", val: 3, need: 9, pull: [0.5, 1.1], rest: [0.5, 0.9], r: 1.0, kind: "fish" },
+  golden: { name: "GOLDEN FISH", val: 5, need: 10, pull: [0.4, 1.0], rest: [0.35, 0.65], r: 0.9, kind: "gold" },
+  shark: { name: "SHARK", val: 8, need: 14, pull: [0.6, 1.4], rest: [0.45, 0.8], r: 1.5, kind: "shark" },
+  boot: { name: "OLD BOOT", val: -1, need: 3, pull: [0, 0], rest: [9, 9], r: 0.8, kind: "boot" },
+};
+const ODDS = ["minnow", "minnow", "minnow", "trout", "trout", "trout", "salmon", "salmon", "golden", "boot", "shark"];
 class Fishing extends Mini {
   static labels = ["REEL"];
-  init() { this.score = Array(this.n).fill(0); this.fish = []; this.left = 35; this.cool = Array(this.n).fill(0); this.spawn = 0; this.reel = Array(this.n).fill(0); }
-  hook(s) { const e = this.e, a = e.seat[s].angle; return [e.cx + Math.cos(a) * e.ar * 0.72, e.cy + Math.sin(a) * e.ar * 0.72]; }
-  hookR() { return this.e.ar * 0.2 * this.e.spread; }
-  fishPos(f) { const e = this.e; return [e.cx + Math.cos(f.a) * e.ar * f.rr, e.cy + Math.sin(f.a) * e.ar * f.rr]; }
-  active(s) { return this.cool[s] <= 0; }
+  init() {
+    this.score = Array(this.n).fill(0); this.left = 45;
+    this.f = this.seats.map(() => this.waitState());
+    this.swim = Array.from({ length: 6 }, () => ({ a: rand(0, 6.28), rr: rand(0.3, 0.8), v: rand(0.3, 0.7) * (Math.random() < 0.5 ? -1 : 1), t: rand(0, 3) }));
+  }
+  waitState() { return { phase: "wait", t: rand(1.2, 4.2), nib: Math.random() < 0.45 }; }
+  hook(s) { const e = this.e, a = e.seat[s].angle; return [e.cx + Math.cos(a) * e.ar * 0.62, e.cy + Math.sin(a) * e.ar * 0.62]; }
+  label(s) {
+    const f = this.f[s];
+    if (f.phase === "bite") return "HOOK!";
+    if (f.phase === "hooked") return f.pulling ? "WAIT" : "REEL";
+    return f.phase === "wait" || f.phase === "nibble" ? "WAIT" : "…";
+  }
+  active(s) { const f = this.f[s]; return f.phase === "bite" || (f.phase === "hooked" && !f.pulling); }
+  press(s) {
+    const f = this.f[s];
+    if (f.phase === "wait" || f.phase === "nibble") { f.phase = "wait"; f.t = rand(1.8, 3.5); this.status[s] = "TOO EARLY, IT SWAM OFF"; sfx("hit"); return; }
+    if (f.phase === "bite") {
+      const kind = pick(ODDS), c = CATCH[kind];
+      Object.assign(f, { phase: "hooked", kind, prog: 0, strain: 0, pulling: false, t: rand(...c.rest), idle: 0 });
+      this.status[s] = "HOOKED! REEL WHEN IT RESTS"; sfx("go"); buzz(40); return;
+    }
+    if (f.phase === "hooked") {
+      f.idle = 0;
+      if (f.pulling) { f.strain++; sfx("hit"); buzz(30); this.status[s] = "STRAIN " + f.strain + "/3";
+        if (f.strain >= 3) { Object.assign(f, { phase: "lost", t: 1.2 }); this.status[s] = "SNAP! IT GOT AWAY"; sfx("pop"); } return; }
+      f.prog++; sfx("blip");
+      const c = CATCH[f.kind];
+      if (f.prog >= c.need) { this.score[s] += c.val; Object.assign(f, { phase: "caught", t: 1.4 }); this.status[s] = c.name + " " + (c.val > 0 ? "+" : "") + c.val; sfx(c.val > 0 ? "win" : "hit"); }
+    }
+  }
+  bot(s, dt) {
+    const f = this.f[s], a = this.ai(s);
+    if (f.phase === "bite") { if (a.react == null) a.react = Math.random() < 0.85 ? rand(0.22, 0.5) : 0.9; a.react -= dt; if (a.react <= 0) { a.react = null; this.tap(s); } return; }
+    a.react = null;
+    if (f.phase !== "hooked") return;
+    a.t -= dt;
+    if (a.t > 0) return;
+    a.t = rand(0.12, 0.22);
+    if (!f.pulling || Math.random() < 0.08) this.tap(s);
+  }
   update(dt) {
     this.left -= dt;
     if (this.left <= 0) return this.endByScore();
-    this.spawn -= dt;
-    if (this.spawn <= 0 && this.fish.length < 4 + Math.ceil(this.n / 2)) {
-      const r = Math.random(), kind = r < 0.15 ? "gold" : r < 0.3 ? "boot" : "fish";
-      this.fish.push({ a: rand(0, 6.28), rr: rand(0.45, 0.85), v: rand(0.5, 1.2) * (Math.random() < 0.5 ? -1 : 1) * (kind === "gold" ? 1.6 : 1), kind, life: rand(5, 9), t: rand(0, 3) });
-      this.spawn = rand(0.5, 1.3);
-    }
-    this.fish.forEach((f) => { f.a += f.v * dt; f.life -= dt; f.t += dt; });
-    this.fish = this.fish.filter((f) => f.life > 0);
-    this.cool = this.cool.map((c) => Math.max(0, c - dt));
-    this.reel = this.reel.map((c) => Math.max(0, c - dt));
-  }
-  inHook(s) { const [hx, hy] = this.hook(s); return this.fish.findIndex((f) => { const [x, y] = this.fishPos(f); return dist(x, y, hx, hy) < this.hookR(); }); }
-  press(s) {
-    if (this.cool[s] > 0) return;
-    this.cool[s] = 0.5; this.reel[s] = 0.3;
-    const i = this.inHook(s);
-    if (i < 0) { this.status[s] = "MISS"; return; }
-    const f = this.fish.splice(i, 1)[0], pts = f.kind === "gold" ? 3 : f.kind === "boot" ? -1 : 1;
-    this.score[s] += pts; this.status[s] = (pts > 0 ? "+" : "") + pts; sfx(pts > 0 ? "blip" : "hit");
-  }
-  bot(s) {
-    const i = this.inHook(s);
-    if (i >= 0 && this.cool[s] <= 0 && this.fish[i].kind !== "boot" && Math.random() < 0.08) this.tap(s);
+    this.swim.forEach((w) => { w.a += w.v * dt; w.t += dt; });
+    this.seats.forEach((s) => {
+      const f = this.f[s];
+      f.t -= dt;
+      if (f.phase === "wait" && f.t <= 0) {
+        if (f.nib) { f.phase = "nibble"; f.t = 0.4; f.nib = false; }
+        else { f.phase = "bite"; f.t = 0.7; sfx("tick"); buzz(25); if (!/SNAP|TOO EARLY/.test(this.status[s])) this.status[s] = ""; }
+      } else if (f.phase === "nibble" && f.t <= 0) { f.phase = "wait"; f.t = rand(0.5, 1.5); }
+      else if (f.phase === "bite" && f.t <= 0) { Object.assign(f, this.waitState()); this.status[s] = "MISSED THE BITE"; }
+      else if (f.phase === "hooked") {
+        const c = CATCH[f.kind];
+        f.idle += dt;
+        if (f.idle > 6) { Object.assign(f, { phase: "lost", t: 1 }); this.status[s] = "IT SLIPPED OFF"; return; }
+        if (f.t <= 0) { f.pulling = !f.pulling && c.pull[1] > 0; f.t = f.pulling ? rand(...c.pull) : rand(...c.rest); }
+      } else if ((f.phase === "caught" || f.phase === "lost") && f.t <= 0) Object.assign(f, this.waitState());
+    });
   }
   draw(g) {
     const e = this.e;
     g.beginPath(); g.arc(e.cx, e.cy, e.ar, 0, Math.PI * 2); g.fillStyle = "#0F2238"; g.fill();
-    g.lineWidth = 6; g.strokeStyle = "#1B3A5C"; g.stroke();
-    // ripples
-    g.strokeStyle = "rgba(127,211,255,0.12)"; g.lineWidth = 2;
-    for (let i = 1; i <= 3; i++) { g.beginPath(); g.arc(e.cx, e.cy, ((e.clock * 20 + i * e.ar * 0.3) % e.ar), 0, 7); g.stroke(); }
+    g.lineWidth = 8; g.strokeStyle = "#5A7A3A"; g.stroke();
+    g.strokeStyle = "rgba(127,211,255,0.10)"; g.lineWidth = 2;
+    for (let i = 1; i <= 3; i++) { g.beginPath(); g.arc(e.cx, e.cy, (e.clock * 18 + i * e.ar * 0.3) % e.ar, 0, 7); g.stroke(); }
+    // lily pads
+    [[0.2, 0.75], [2.4, 0.82], [4.1, 0.7]].forEach(([a, k]) => { const x = e.cx + Math.cos(a) * e.ar * k, y = e.cy + Math.sin(a) * e.ar * k; g.fillStyle = "#2F6B3A"; g.beginPath(); g.arc(x, y, e.ar * 0.07, 0.4, Math.PI * 2); g.lineTo(x, y); g.fill(); });
+    g.globalAlpha = 0.35;
+    this.swim.forEach((w) => fish(g, e.cx + Math.cos(w.a) * e.ar * w.rr, e.cy + Math.sin(w.a) * e.ar * w.rr, w.a + (w.v > 0 ? Math.PI / 2 : -Math.PI / 2), e.ar * 0.05, "fish", w.t));
+    g.globalAlpha = 1;
     this.seats.forEach((s) => {
-      const [hx, hy] = this.hook(s), r = this.hookR();
-      g.beginPath(); g.arc(hx, hy, r, 0, Math.PI * 2); g.strokeStyle = COLORS[s]; g.lineWidth = 3; g.setLineDash([6, 6]); g.stroke(); g.setLineDash([]);
-      // line from the player to the bobber
-      const st = e.seat[s];
-      g.strokeStyle = "rgba(236,236,239,0.35)"; g.lineWidth = 1; g.beginPath(); g.moveTo(st.hx, st.hy); g.lineTo(hx, hy); g.stroke();
-      const bob = this.reel[s] > 0 ? 4 : Math.sin(e.clock * 3 + s) * 2;
-      g.beginPath(); g.arc(hx, hy + bob, 6, 0, 7); g.fillStyle = "#FFFFFF"; g.fill();
-      g.beginPath(); g.arc(hx, hy + bob, 6, Math.PI, 0); g.fillStyle = COLORS[s]; g.fill();
+      const f = this.f[s], [hx, hy] = this.hook(s), st = e.seat[s], col = COLORS[s];
+      const shakeX = f.phase === "hooked" && f.pulling ? rand(-3, 3) : 0, dip = f.phase === "bite" ? 5 : f.phase === "nibble" ? 2 * Math.sin(e.clock * 40) : Math.sin(e.clock * 3 + s) * 1.5;
+      const bx = hx + shakeX, by = hy + dip;
+      g.strokeStyle = f.phase === "hooked" && f.pulling ? "#FF5A4E" : "rgba(236,236,239,0.5)"; g.lineWidth = f.phase === "hooked" ? 2 : 1;
+      g.beginPath(); g.moveTo(st.hx, st.hy); g.quadraticCurveTo((st.hx + bx) / 2, (st.hy + by) / 2 + (f.phase === "hooked" ? 0 : 20), bx, by); g.stroke();
+      if (f.phase === "bite") { g.beginPath(); g.arc(bx, by, 16 + Math.sin(e.clock * 30) * 3, 0, 7); g.strokeStyle = "#FFC93C"; g.lineWidth = 3; g.stroke(); e.seatText(g, s, "!", bx, by - 26, { size: 26, color: "#FFC93C" }); }
+      if (f.phase === "hooked" || f.phase === "caught") {
+        const c = CATCH[f.kind], fa = e.seat[s].angle + Math.PI + Math.sin(e.clock * (f.pulling ? 20 : 5)) * 0.5;
+        fish(g, bx - Math.cos(e.seat[s].angle) * 18, by - Math.sin(e.seat[s].angle) * 18, fa, e.ar * 0.07 * c.r, c.kind === "shark" ? "fish" : c.kind, e.clock * 2);
+        if (c.kind === "shark") { g.fillStyle = "#7A8A99"; g.beginPath(); g.moveTo(bx - 4, by - 26); g.lineTo(bx + 8, by - 8); g.lineTo(bx - 12, by - 8); g.fill(); }
+      }
+      if (f.phase === "hooked") {
+        const c = CATCH[f.kind], R = 24;
+        g.beginPath(); g.arc(bx, by, R, 0, Math.PI * 2); g.strokeStyle = "#24242B"; g.lineWidth = 6; g.stroke();
+        g.beginPath(); g.arc(bx, by, R, -Math.PI / 2, -Math.PI / 2 + (f.prog / c.need) * Math.PI * 2); g.strokeStyle = f.pulling ? "#FF5A4E" : "#3DDC84"; g.stroke();
+        for (let i = 0; i < 3; i++) { g.beginPath(); g.arc(bx - 10 + i * 10, by + R + 10, 3.5, 0, 7); g.fillStyle = i < f.strain ? "#FF5A4E" : "#3A3A44"; g.fill(); }
+      }
+      g.beginPath(); g.arc(bx, by, 7, 0, 7); g.fillStyle = "#FFFFFF"; g.fill();
+      g.beginPath(); g.arc(bx, by, 7, Math.PI, 0); g.fillStyle = col; g.fill();
     });
-    this.fish.forEach((f) => { const [x, y] = this.fishPos(f); fish(g, x, y, f.a + (f.v > 0 ? Math.PI / 2 : -Math.PI / 2), e.ar * 0.075, f.kind, f.t); });
-    e.both(g, () => e.text(g, Math.ceil(this.left) + "s", e.cx, e.cy + e.ar * 0.18, { size: 22, color: MUTED }));
+    e.both(g, () => e.text(g, Math.ceil(this.left) + "s", e.cx, e.cy + 12, { size: 20, color: MUTED }));
   }
 }
 
@@ -299,58 +353,64 @@ class SimonSays extends Mini {
   }
 }
 
-/* ---------------- Laser Dodge ---------------- */
-class LaserDodge extends Mini {
-  static labels = ["HOLD"];
-  init() { this.beams = []; this.t = 2; this.grace = Array(this.n).fill(1.2); this.speed = 1; }
-  botReady(s) { this.e.held[s][0] = true; }
-  begin() { this.seats.forEach((s) => { if (!this.e.held[s][0]) this.status[s] = "HOLD ON!"; }); }
-  update(dt) {
-    this.speed += dt * 0.03;
-    this.t -= dt * this.speed;
-    if (this.t <= 0) {
-      const alive = this.alive(), targets = alive.filter(() => Math.random() < 0.5);
-      if (!targets.length) targets.push(pick(alive));
-      this.beams.push({ targets, warn: 0.9 / this.speed, fire: 0.45 });
-      this.t = rand(1.2, 2.2);
-    }
-    for (const b of this.beams) {
-      if (b.warn > 0) b.warn -= dt;
-      else { b.fire -= dt; b.targets.forEach((s) => { if (this.e.held[s][0] && !this.out[s]) { this.knockOut(s); this.status[s] = "ZAPPED"; } }); }
-    }
-    this.beams = this.beams.filter((b) => b.fire > 0);
-    this.alive().forEach((s) => {
-      const threatened = this.beams.some((b) => b.targets.includes(s));
-      if (this.e.held[s][0] || threatened) { this.grace[s] = 0.7; if (this.status[s] === "HOLD ON!") this.status[s] = ""; }
-      else { this.grace[s] -= dt; this.status[s] = "HOLD ON!"; if (this.grace[s] <= 0) { this.knockOut(s); this.status[s] = "LET GO"; } }
-    });
+/* ---------------- Jump Rope ---------------- */
+// A rope sweeps round the middle. Tap to jump as it reaches you. Three lives.
+const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+class JumpRope extends Mini {
+  static labels = ["JUMP"];
+  init() {
+    this.th = rand(0, 6.28); this.w = 1.7 * (Math.random() < 0.5 ? 1 : -1); this.flip = rand(5, 9);
+    this.air = Array(this.n).fill(0); this.lives = Array(this.n).fill(3); this.score = this.lives; this.hurt = Array(this.n).fill(0);
+    this.left = 60; this.warn = 0;
   }
+  spot(s) { const e = this.e, a = e.seat[s].angle; return [e.cx + Math.cos(a) * e.ar * 0.72, e.cy + Math.sin(a) * e.ar * 0.72]; }
+  active(s) { return this.air[s] <= 0; }
+  press(s) { if (this.air[s] > 0) return; this.air[s] = 0.45; sfx("blip"); }
   bot(s, dt) {
-    const a = this.ai(s), threat = this.beams.find((b) => b.targets.includes(s));
-    if (threat) {
-      if (a.react == null) a.react = Math.random() < 0.9 ? rand(0.15, 0.55) : 1.2;
-      a.react -= dt;
-      if (a.react <= 0) this.hold(s, 0, false);
-    } else {
-      a.react = null;
-      if (!this.e.held[s][0]) { a.back = (a.back ?? rand(0.1, 0.35)) - dt; if (a.back <= 0) { a.back = null; this.hold(s, 0, true); } }
-    }
+    if (this.air[s] > 0) return;
+    const a = this.ai(s);
+    let d = angDiff(this.e.seat[s].angle, this.th) / this.w;
+    if (d < 0) d += (Math.PI * 2) / Math.abs(this.w);
+    if (a.lead == null) a.lead = Math.random() < 0.88 ? rand(0.08, 0.26) : rand(0.35, 0.5);
+    if (d < a.lead) { a.lead = null; this.tap(s); }
+  }
+  update(dt) {
+    this.left -= dt;
+    if (this.left <= 0) return this.endByScore("Time’s up");
+    const before = this.th;
+    this.w += Math.sign(this.w) * dt * 0.06;
+    this.th += this.w * dt;
+    this.flip -= dt;
+    if (this.flip < 0.8 && this.warn === 0) { this.warn = 1; sfx("tick"); }
+    if (this.flip <= 0) { this.w = -this.w; this.flip = rand(4, 8); this.warn = 0; }
+    this.air = this.air.map((t) => Math.max(0, t - dt)); this.hurt = this.hurt.map((t) => Math.max(0, t - dt));
+    this.alive().forEach((s) => {
+      const a = this.e.seat[s].angle;
+      const crossed = Math.sign(angDiff(a, before)) !== Math.sign(angDiff(a, this.th)) && Math.abs(angDiff(a, this.th)) < 1;
+      if (crossed && this.air[s] <= 0) {
+        this.lives[s]--; this.hurt[s] = 0.6; this.status[s] = this.lives[s] > 0 ? "TRIPPED! " + this.lives[s] + " LEFT" : ""; sfx("hit"); buzz(80);
+        if (this.lives[s] <= 0) this.knockOut(s);
+      }
+    });
   }
   draw(g) {
     const e = this.e;
-    for (const b of this.beams) b.targets.forEach((s) => {
-      const st = e.seat[s];
-      g.save();
-      g.strokeStyle = b.warn > 0 ? "rgba(255,90,78,0.45)" : "#FF5A4E";
-      g.lineWidth = b.warn > 0 ? 3 : 16;
-      if (b.warn > 0) g.setLineDash([10, 10]);
-      else { g.shadowColor = "#FF5A4E"; g.shadowBlur = 20; }
-      g.beginPath(); g.moveTo(0, st.hy); g.lineTo(e.w, st.hy); g.moveTo(st.hx, 0); g.lineTo(st.hx, e.h); g.stroke();
-      g.restore();
-      // emitter at the middle
-      g.beginPath(); g.arc(e.cx, e.cy, 10, 0, 7); g.fillStyle = b.warn > 0 ? "#FF9F43" : "#FF5A4E"; g.fill();
+    g.beginPath(); g.arc(e.cx, e.cy, e.ar * 0.98, 0, Math.PI * 2); g.fillStyle = "#1F1F26"; g.fill();
+    g.beginPath(); g.arc(e.cx, e.cy, e.ar * 0.72, 0, Math.PI * 2); g.strokeStyle = "#2E2E36"; g.lineWidth = 2; g.setLineDash([4, 8]); g.stroke(); g.setLineDash([]);
+    // the rope, with a faint trail behind it
+    for (let i = 5; i >= 0; i--) {
+      const a = this.th - Math.sign(this.w) * i * 0.05;
+      g.strokeStyle = i ? `rgba(255,201,60,${0.12 - i * 0.02})` : "#FFC93C"; g.lineWidth = i ? 10 : 6; g.lineCap = "round";
+      g.beginPath(); g.moveTo(e.cx, e.cy); g.quadraticCurveTo(e.cx + Math.cos(a - Math.sign(this.w) * 0.12) * e.ar * 0.5, e.cy + Math.sin(a - Math.sign(this.w) * 0.12) * e.ar * 0.5, e.cx + Math.cos(a) * e.ar * 0.97, e.cy + Math.sin(a) * e.ar * 0.97); g.stroke();
+    }
+    g.beginPath(); g.arc(e.cx, e.cy, e.ar * 0.08, 0, 7); g.fillStyle = "#8A6440"; g.fill();
+    this.seats.forEach((s) => {
+      if (this.out[s]) return;
+      const [x, y] = this.spot(s), h = this.air[s] > 0 ? Math.sin((1 - this.air[s] / 0.45) * Math.PI) : 0, r = e.ar * 0.085 * Math.max(0.75, e.spread);
+      g.beginPath(); g.ellipse(x, y + r * 0.9, r * (1 - h * 0.3), r * 0.35 * (1 - h * 0.3), 0, 0, 7); g.fillStyle = "rgba(0,0,0,0.4)"; g.fill();
+      critter(g, x, y - h * r * 1.4, r * (1 + h * 0.25), this.hurt[s] > 0 ? "#6C6C76" : COLORS[s], s % 3, e.clock);
     });
-    e.both(g, () => e.text(g, "KEEP HOLDING · LET GO WHEN A LASER LOCKS ON", e.cx, e.cy + 26, { size: 11, color: MUTED, spacing: 1 }));
+    if (this.warn) e.both(g, () => e.text(g, "SWITCHING DIRECTION…", e.cx, e.cy + e.ar * 0.3, { size: 13, color: "#FFC93C", spacing: 2 }));
   }
 }
 
@@ -405,12 +465,12 @@ export const REFLEX = [
     rules: ["A timer starts and disappears after 3 seconds.", "Tap once when you think it’s hit the target time.", "Closest wins."] },
   { id: "oddoneout", title: "Odd One Out", cat: "Reflex", tag: "Find the shape that’s slightly different.", Game: OddOneOut, max: 4,
     rules: ["Everyone gets the same grid of shapes in their corner.", "Tap the one that’s slightly different. Wrong taps freeze you for a second.", "First to 3 wins."] },
-  { id: "fishing", title: "Fishing", cat: "Reflex", tag: "Reel in when a fish swims over your hook.", Game: Fishing,
-    rules: ["Fish swim around the pond past everyone’s hook.", "Tap when one is inside your dashed ring.", "Fish +1, golden fish +3, old boot −1. Most points after 35 seconds wins."] },
+  { id: "fishing", title: "Fishing", cat: "Reflex", tag: "Hook it when it bites, then reel it in without snapping the line.", Game: Fishing,
+    rules: ["Wait for a bite: your float dips and flashes yellow. Tap fast to hook it. Tap too early and it swims off.", "Reel (tap) while the ring is green and the fish is resting. While it pulls (red), stop.", "Reel during a pull three times and your line snaps. Minnows are 1, trout 2, salmon 3, golden fish 5, sharks 8, old boots −1. Most points in 45 seconds wins."] },
   { id: "simonsays", title: "Simon Says", cat: "Reflex", tag: "Only do it if Simon says so.", Game: SimonSays,
     rules: ["Ten instructions flash up, one at a time.", "Do exactly what it says, but only if it starts with SIMON SAYS.", "Right +1, wrong −1. Most points wins."] },
-  { id: "laserdodge", title: "Laser Dodge", cat: "Reflex", tag: "Keep holding. Let go when a laser locks on you.", Game: LaserDodge,
-    rules: ["Keep your finger held on your button the whole time.", "When a dashed laser locks onto your spot, let go before it fires.", "Get zapped or stay off your button too long and you’re out. Last one in wins."] },
+  { id: "jumprope", title: "Jump Rope", cat: "Reflex", tag: "A rope sweeps round. Jump it when it reaches you.", Game: JumpRope,
+    rules: ["A rope sweeps round the middle, getting faster.", "Tap JUMP just before it reaches your player.", "Get caught 3 times and you’re out. Watch out, it sometimes switches direction. Last one jumping wins."] },
   { id: "crowdcount", title: "Crowd Count", cat: "Luck", tag: "A crowd flashes up for 2 seconds. How many?", Game: CrowdCount,
     rules: ["A crowd of little critters shows for about 2 seconds.", "Use − and + to set your guess.", "Closest guess wins."] },
 ];
