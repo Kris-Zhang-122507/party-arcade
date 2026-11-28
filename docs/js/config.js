@@ -2,4 +2,4 @@
 // (its code is in the relay/ folder). Put its address here, like
 // "party-arcade-relay.yourname.workers.dev". If it's left empty, the Each phone screen asks
 // for it (and remembers it on that phone).
-export const RELAY = "";
+export const RELAY = "party-arcade.kriszhang122507.workers.dev";
