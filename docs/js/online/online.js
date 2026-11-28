@@ -48,8 +48,8 @@ function joinScreen(prefill) {
     <div class="row"><span style="flex:1;height:1px;background:var(--line)"></span><span class="muted small">or</span><span style="flex:1;height:1px;background:var(--line)"></span></div>
     <button class="btn wide" data-create>Create a new room</button>
     <details class="panel" ${relay ? "" : "open"}><summary class="label">Relay ${relay ? "· " + esc(relay) : "· not set up"}</summary>
-      <div class="field"><label class="small muted" for="rl">Live games go through your Cloudflare relay (the same one Whiteboard uses).</label>
-      <input id="rl" spellcheck="false" autocomplete="off" value="${esc(relay)}" placeholder="whiteboard-relay.yourname.workers.dev"></div>
+      <div class="field"><label class="small muted" for="rl">Live games go through the Party Arcade relay on Cloudflare.</label>
+      <input id="rl" spellcheck="false" autocomplete="off" value="${esc(relay)}" placeholder="party-arcade-relay.yourname.workers.dev"></div>
     </details>
     <section class="stack">
       <span class="label">${LIVE.length} live games</span>
