@@ -3,28 +3,34 @@ import { esc } from "../ui.js";
 
 /* =========================================================
    Hot Potato (live): the bomb is on one phone at a time.
+   Swipe it to the player sitting on your left or right.
    ========================================================= */
 class PotatoHost extends HostBase {
   start() { this.round(); }
   round() {
-    this.phase = "play"; this.holder = pick(this.alive); this.prev = null;
-    this.fuseAt = this.now() + rand(8000, 16000); this.lastPass = this.now(); this.send();
+    this.phase = "play"; this.holder = pick(this.alive); this.from = 0; this.passes = 0;
+    this.fuseAt = this.now() + rand(9000, 18000); this.lastPass = this.now(); this.boom = null; this.send();
   }
-  send() { this.api.pub({ phase: this.phase, alive: this.alive, holder: this.holder, prev: this.prev, boom: this.boom || null }); }
+  // Seating order is the order of this.pids (set by the host in the lobby). dir -1 = left, +1 = right.
+  neighbour(pid, dir) {
+    const ring = this.pids.filter((p) => this.alive.includes(p));
+    const i = ring.indexOf(pid);
+    return ring[(i + dir + ring.length) % ring.length];
+  }
+  send() { this.api.pub({ phase: this.phase, alive: this.alive, order: this.pids, holder: this.holder, from: this.from, passes: this.passes, boom: this.boom }); }
   act(from, d) {
-    if (this.phase !== "play" || from !== this.holder || !d || !d.to) return;
-    if (!this.alive.includes(d.to) || d.to === from) return;
-    if (this.alive.length > 2 && d.to === this.prev) return;
-    if (this.now() - this.lastPass < 350) return;
-    this.prev = from; this.holder = d.to; this.lastPass = this.now(); this.send();
+    if (this.phase !== "play" || from !== this.holder || !d || (d.dir !== -1 && d.dir !== 1)) return;
+    if (this.now() - this.lastPass < 300) return;
+    this.holder = this.neighbour(from, d.dir); this.from = -d.dir; this.passes++;
+    this.lastPass = this.now(); this.send();
   }
   tick(now) {
     if (this.phase === "play" && now >= this.fuseAt) {
       this.boom = this.holder; this.alive = this.alive.filter((p) => p !== this.holder);
-      this.phase = "boom"; this.until = now + 2800; this.send();
+      this.phase = "boom"; this.until = now + 3500; this.send();
     } else if (this.phase === "boom" && now >= this.until) {
       if (this.alive.length <= 1) return this.api.end(this.alive, "Last one standing");
-      this.boom = null; this.round();
+      this.round();
     }
   }
   onLeft() {
@@ -33,28 +39,63 @@ class PotatoHost extends HostBase {
   }
 }
 class PotatoView extends View {
+  init() {
+    // Swipe detection: a quick horizontal drag anywhere on the screen throws the bomb.
+    this.sw = (e) => {
+      if (e.type === "pointerdown") { this.x0 = e.clientX; this.y0 = e.clientY; return; }
+      if (this.x0 == null) return;
+      const dx = e.clientX - this.x0, dy = e.clientY - this.y0; this.x0 = null;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.2) this.throw(dx < 0 ? -1 : 1);
+    };
+    window.addEventListener("pointerdown", this.sw); window.addEventListener("pointerup", this.sw);
+  }
+  cleanup() { window.removeEventListener("pointerdown", this.sw); window.removeEventListener("pointerup", this.sw); }
+  throw(dir) {
+    if (!this.s || this.s.phase !== "play" || this.s.holder !== this.me() || this.thrown === this.s.passes) return;
+    this.thrown = this.s.passes; this.ctx.act({ dir }); buzz(30);
+    this.flyDir = dir; this.paint();
+  }
+  ring(s) { return s.order.filter((p) => s.alive.includes(p)); }
+  nb(s, pid, dir) { const r = this.ring(s), i = r.indexOf(pid); return r[(i + dir + r.length) % r.length]; }
   changed() {
     const mine = this.s.phase === "play" && this.s.holder === this.me();
     if (mine && !this.had) buzz([80, 40, 80]);
+    if (this.s.passes !== this.thrown) this.flyDir = 0;
     this.had = mine;
   }
-  html(s) {
-    const me = this.me(), out = !s.alive.includes(me);
-    if (s.phase === "boom") return `<div class="huge" style="color:#FF5A4E">BOOM</div><p class="center">${s.boom === me ? "It went off on you. You’re out." : this.nm(s.boom) + " is out."}</p>
-      <div class="chips">${s.alive.map((p) => this.chip(p)).join("")}</div>`;
-    if (s.holder === me) return `
-      <div class="center pulse" aria-hidden="true"><svg width="150" height="150" viewBox="0 0 150 150"><circle cx="70" cy="85" r="52" fill="#2A2A32" stroke="#FF5A4E" stroke-width="6"/><path d="M100 45 Q120 20 132 28" stroke="#ECECEF" stroke-width="5" fill="none"/><circle cx="133" cy="27" r="8" fill="#FFC93C"/></svg></div>
-      <div class="huge" style="font-size:40px;color:#FF5A4E">YOU’VE GOT IT</div>
-      <p class="center muted">Throw it to someone, fast.</p>
-      <div class="stack">${s.alive.filter((p) => p !== me).map((p) => {
-        const block = s.alive.length > 2 && p === s.prev;
-        return `<button class="btn" data-a="to" data-v="${p}" ${block ? "disabled" : ""} style="min-height:58px;border-color:${this.col(p)}"><span style="width:12px;height:12px;background:${this.col(p)}"></span>Throw to ${this.nm(p)}${block ? " (just had it)" : ""}</button>`;
-      }).join("")}</div>`;
-    return `<div class="huge" style="font-size:44px">${out ? "YOU’RE OUT" : "SAFE… FOR NOW"}</div>
-      <p class="center">The bomb is with <b style="color:${this.col(s.holder)}">${this.nm(s.holder)}</b></p>
-      <div class="chips">${s.alive.map((p) => this.chip(p)).join("")}</div>`;
+  seats(s) {
+    return `<div class="chips" style="justify-content:center">${s.order.map((p) => {
+      const out = !s.alive.includes(p), has = s.phase === "play" && p === s.holder;
+      return `<span class="chip" style="${out ? "opacity:.35;text-decoration:line-through;" : ""}${has ? "border-color:#FF5A4E;color:#FF5A4E" : ""}"><i style="background:${this.col(p)}"></i>${this.nm(p)}${p === this.me() ? " (you)" : ""}${has ? " · bomb" : ""}</span>`;
+    }).join("")}</div>`;
   }
-  on(a, v) { if (a === "to") this.ctx.act({ to: v }); }
+  html(s) {
+    const me = this.me(), alive = s.alive.includes(me);
+    if (s.phase === "boom") {
+      if (s.boom === me) return `<div class="huge" style="color:#FF5A4E;font-size:clamp(72px,26vw,120px)">BOOM</div><p class="center" style="font-size:18px">It went off on you. You’re out.</p>${this.seats(s)}`;
+      if (alive) return `<div class="huge" style="color:#3DDC84">SAFE</div><p class="center" style="font-size:18px">It went off on <b style="color:${this.col(s.boom)}">${this.nm(s.boom)}</b>. You survived.</p><p class="center muted">${s.alive.length} left. Next bomb coming…</p>${this.seats(s)}`;
+      return `<div class="huge" style="font-size:40px">OUT</div><p class="center">${this.nm(s.boom)} is out too.</p>${this.seats(s)}`;
+    }
+    if (!alive) return `<div class="huge" style="font-size:40px">YOU’RE OUT</div><p class="center muted">Watch the bomb go round.</p>${this.seats(s)}`;
+    if (s.holder === me && s.passes !== this.thrown) {
+      const L = this.nb(s, me, -1), R = this.nb(s, me, 1);
+      return `<p class="kicker center">You’ve got the bomb</p>
+        <div class="center pulse" aria-hidden="true" style="touch-action:none"><svg width="170" height="170" viewBox="0 0 150 150"><circle cx="70" cy="85" r="52" fill="#2A2A32" stroke="#FF5A4E" stroke-width="6"/><path d="M100 45 Q120 20 132 28" stroke="#ECECEF" stroke-width="5" fill="none"/><circle cx="133" cy="27" r="8" fill="#FFC93C"/></svg></div>
+        <div class="huge" style="font-size:34px">SWIPE IT AWAY</div>
+        <p class="center muted">Swipe left or right to pass it to the person beside you.</p>
+        <div class="grid" style="grid-template-columns:1fr 1fr">
+          <button class="btn" data-a="dir" data-v="-1" style="min-height:64px;border-color:${this.col(L)}">← ${this.nm(L)}</button>
+          <button class="btn" data-a="dir" data-v="1" style="min-height:64px;border-color:${this.col(R)}">${this.nm(R)} →</button>
+        </div>`;
+    }
+    if (s.holder === me) return `<div class="huge" style="font-size:40px">${this.flyDir < 0 ? "← GONE" : "GONE →"}</div>${this.seats(s)}`;
+    const r = this.ring(s), mi = r.indexOf(me), hi = r.indexOf(s.holder), n = r.length;
+    const right = (hi - mi + n) % n, left = (mi - hi + n) % n, steps = Math.min(left, right);
+    const where = steps === 1 ? (right === 1 && left === 1 ? "next to you" : right === 1 ? "right next to you, on your right" : "right next to you, on your left") : `${steps} seats ${left < right ? "to your left" : "to your right"}`;
+    return `<div class="huge" style="font-size:40px;color:${steps === 1 ? "#FF9F43" : "#ECECEF"}">${steps === 1 ? "IT’S CLOSE" : "SAFE FOR NOW"}</div>
+      <p class="center" style="font-size:18px"><b style="color:${this.col(s.holder)}">${this.nm(s.holder)}</b> has it, ${where}.</p>${this.seats(s)}`;
+  }
+  on(a, v) { if (a === "dir") this.throw(+v); }
 }
 
 /* =========================================================
@@ -170,7 +211,8 @@ class PaintView extends View {
   html(s) {
     const counts = s.order.map((p, i) => [p, s.cells.filter((c) => c === i).length]).sort((a, b) => b[1] - a[1]);
     const colOf = (i) => (i < 0 ? "var(--panel-2)" : this.col(s.order[i]));
-    return `<div class="hud"><span class="chip"><i style="background:${this.col(this.me())}"></i>You</span><span class="tm" data-t></span></div>
+    const pre = this.ctx.now() < s.startAt, k = this.secsTo(pre ? s.startAt : s.endAt);
+    return `<div class="hud"><span class="chip"><i style="background:${this.col(this.me())}"></i>You</span><span class="tm" data-t>${pre ? "Starts in " + k : k + "s"}</span></div>
       <div class="grid" style="grid-template-columns:repeat(${PCOLS},minmax(0,1fr))">${s.cells.map((c, i) => `<button class="cell" data-a="c" data-v="${i}" aria-label="Square ${i + 1}" style="background:${colOf(c)}"></button>`).join("")}</div>
       <div class="chips">${counts.map(([p, n]) => this.chip(p, " · " + n)).join("")}</div>`;
   }
@@ -283,8 +325,8 @@ class SprintView extends View {
 }
 
 export const LIVE1 = [
-  { id: "potato", title: "Hot Potato", tag: "The bomb is on someone’s phone. Throw it before it blows.", min: 2, max: 8, Host: PotatoHost, View: PotatoView,
-    rules: ["The bomb lands on one person’s phone.", "Tap a name to throw it to them. You can’t throw it straight back.", "The fuse is random. If it blows on your phone, you’re out. Last one left wins."] },
+  { id: "potato", title: "Hot Potato", tag: "The bomb is on someone’s phone. Swipe it to the person beside you.", min: 2, max: 8, Host: PotatoHost, View: PotatoView,
+    rules: ["Sit in the seating order shown in the lobby.", "The bomb lands on one person’s phone. Swipe left or right to pass it to the person sitting on that side.", "The fuse is random. If it goes off on your phone, you’re out. Last one left wins."] },
   { id: "chairs", title: "Musical Chairs", tag: "Music plays on every phone. Tap when it stops.", min: 2, max: 8, Host: ChairsHost, View: ChairsView,
     rules: ["Music plays on everyone’s phone at the same time.", "When it stops, tap as fast as you can. Tap early and you’re out.", "Slowest each round is out. Last one left wins."] },
   { id: "paint", title: "Paint War", tag: "Tap squares to paint them your colour. 30 seconds.", min: 2, max: 8, Host: PaintHost, View: PaintView,

@@ -7,7 +7,7 @@
 import { Net, ROOM_CHARS } from "./net.js";
 import { RELAY } from "../config.js";
 import { LIVE } from "./games.js";
-import { h, esc, toast } from "../ui.js";
+import { h, esc, toast, confirmBox } from "../ui.js";
 import { audioCtx, unlockAudio } from "./base.js";
 
 export const PCOL = ["#FF5A4E", "#4D8DFF", "#FFC93C", "#3DDC84", "#FF7AC6", "#FF9F43", "#A77BFF", "#2ED3D3"];
@@ -129,25 +129,45 @@ function becomeHost() {
 }
 
 class HostController {
-  constructor() { this.crowns = (pubState && pubState.crowns) || {}; this.game = null; this.timer = setInterval(() => this.tick(), 100); }
+  constructor() {
+    this.crowns = {}; this.wins = {}; this.played = 0; this.order = [];
+    this.game = null; this.timer = setInterval(() => this.tick(), 100);
+  }
   stop() { clearInterval(this.timer); this.game && this.game.stop && this.game.stop(); }
-  players() { return roster.map((p) => ({ pid: p.pid, name: p.name, color: p.color })); }
+  // Seating order: join order, unless the host has moved people around.
+  syncOrder() {
+    const here = roster.map((p) => p.pid);
+    this.order = this.order.filter((p) => here.includes(p));
+    here.forEach((p) => { if (!this.order.includes(p)) this.order.push(p); });
+  }
+  players() { this.syncOrder(); return this.order.map((pid) => roster.find((p) => p.pid === pid)).filter(Boolean).map((p) => ({ pid: p.pid, name: p.name, color: p.color })); }
+  stats() { this.syncOrder(); return { crowns: this.crowns, wins: this.wins, played: this.played, order: this.order }; }
   lobby(results) {
     this.game && this.game.stop && this.game.stop();
-    this.game = null; this.gid = null; this.lastPub = null;
-    net.pub({ scene: results ? "results" : "lobby", crowns: this.crowns, results: results || null });
+    this.game = null; this.gid = null; this.lastPub = null; this.pending = null;
+    this.results = results || null;
+    net.pub({ scene: results ? "results" : "lobby", ...this.stats(), results: this.results });
   }
-  start(gid) {
+  propose(gid) {
     const def = LIVE.find((g) => g.id === gid);
+    if (!def) return;
+    if (roster.length < def.min) return toast(`${def.title} needs at least ${def.min} players`);
+    this.pending = gid; this.ready = new Set();
+    this.sendReady();
+  }
+  sendReady() { net.pub({ scene: "ready", g: this.pending, ready: [...this.ready], ...this.stats() }); }
+  launch() {
+    const gid = this.pending, def = LIVE.find((g) => g.id === gid);
     const players = this.players();
     if (players.length < def.min) return toast(`${def.title} needs at least ${def.min} players`);
-    this.gid = gid;
+    this.pending = null; this.gid = gid;
     const api = {
       players, now: () => net.now(),
-      pub: (s) => { this.lastPub = { scene: "game", g: gid, s, players, crowns: this.crowns }; net.pub(this.lastPub); },
+      pub: (s) => { this.lastPub = { scene: "game", g: gid, s, players, ...this.stats() }; net.pub(this.lastPub); },
       priv: (pid, d) => net.priv(pid, { g: gid, d }),
       end: (winners, note, lines) => {
-        winners.forEach((pid) => (this.crowns[pid] = (this.crowns[pid] || 0) + 1));
+        this.played++;
+        winners.forEach((pid) => { this.crowns[pid] = (this.crowns[pid] || 0) + 1; (this.wins[pid] = this.wins[pid] || []).push(def.title); });
         this.lobby({ g: gid, winners, note: note || "", lines: lines || [], players });
       },
     };
@@ -155,24 +175,77 @@ class HostController {
     this.game.start();
   }
   act(from, d, at) {
-    if (d && d.sys === "start" && from === me) return this.start(d.g);
-    if (d && d.sys === "lobby" && from === me) return this.lobby();
+    if (d && d.sys) {
+      const host = from === me;
+      if (d.sys === "start" && host) return this.propose(d.g);
+      if (d.sys === "lobby" && host) return this.lobby();
+      if (d.sys === "go" && host && this.pending) return this.launch();
+      if (d.sys === "ready" && this.pending) {
+        d.on ? this.ready.add(from) : this.ready.delete(from);
+        if (roster.every((p) => this.ready.has(p.pid))) return this.launch();
+        return this.sendReady();
+      }
+      if (d.sys === "seat" && host && !this.game) {
+        this.syncOrder();
+        const i = this.order.indexOf(d.pid), j = i + (d.d > 0 ? 1 : -1);
+        if (i >= 0 && j >= 0 && j < this.order.length) { [this.order[i], this.order[j]] = [this.order[j], this.order[i]]; }
+        return this.pending ? this.sendReady() : net.pub({ scene: this.results ? "results" : "lobby", ...this.stats(), results: this.results });
+      }
+      return;
+    }
     if (this.game && this.game.act) this.game.act(from, d, at);
   }
   tick() { if (this.game && this.game.tick) this.game.tick(net.now()); }
   rosterChanged() {
-    if (this.game && this.game.left) {
-      const here = new Set(roster.map((p) => p.pid));
-      this.game.left(here);
-    }
-    if (this.game && this.lastPub) net.pub(this.lastPub);
+    if (this.game && this.game.left) this.game.left(new Set(roster.map((p) => p.pid)));
+    if (this.game && this.lastPub) { this.lastPub = { ...this.lastPub, ...this.stats() }; net.pub(this.lastPub); }
     if (this.game && this.game.resendPriv) this.game.resendPriv();
-    if (!this.game) net.pub({ scene: pubState && pubState.scene === "results" ? "results" : "lobby", crowns: this.crowns, results: pubState && pubState.results });
+    if (this.pending) {
+      [...this.ready].forEach((p) => { if (!roster.some((x) => x.pid === p)) this.ready.delete(p); });
+      if (roster.length && roster.every((p) => this.ready.has(p.pid))) return this.launch();
+      return this.sendReady();
+    }
+    if (!this.game) net.pub({ scene: this.results ? "results" : "lobby", ...this.stats(), results: this.results });
   }
 }
 
 /* ---------- Rendering ---------- */
 function teardownView() { if (view && view.destroy) view.destroy(); view = null; viewKey = null; }
+
+const colorOf = (pid) => { const p = roster.find((x) => x.pid === pid); return PCOL[(p ? p.color : 0) % 8]; };
+const nameOfRoster = (pid) => { const p = roster.find((x) => x.pid === pid); return p ? p.name : "Someone"; };
+
+function leaderboard(st, highlight = []) {
+  const crowns = st.crowns || {}, wins = st.wins || {};
+  const rows = roster.slice().sort((a, b) => (crowns[b.pid] || 0) - (crowns[a.pid] || 0) || a.name.localeCompare(b.name));
+  let place = 0, last = null;
+  return `<div class="board">${rows.map((p, i) => {
+    const c = crowns[p.pid] || 0; if (c !== last) { place = i + 1; last = c; }
+    const w = (wins[p.pid] || []).slice(-3).join(", ");
+    return `<div class="brow ${highlight.includes(p.pid) ? "win" : ""}" style="grid-template-columns:22px 10px 1fr auto">
+      <span class="muted" style="font-family:var(--display);font-weight:700">${c ? place : "–"}</span><span class="sw" style="background:${PCOL[p.color % 8]}"></span>
+      <span class="nm">${esc(p.name)}${p.pid === me ? " (you)" : ""}${w ? `<span class="tg muted small" style="display:block;font-weight:400">${esc(w)}</span>` : ""}</span>
+      <span class="sc">${c}<span class="muted small" style="font-family:var(--body);font-weight:500"> ${c === 1 ? "crown" : "crowns"}</span></span></div>`;
+  }).join("")}</div>`;
+}
+
+function seating(st) {
+  const order = (st.order || roster.map((p) => p.pid)).filter((pid) => roster.some((p) => p.pid === pid));
+  return `<div class="stack">${order.map((pid, i) => `<div class="seat-row"><span class="pos">${i + 1}</span><span class="sw" style="background:${colorOf(pid)}"></span>
+    <span>${esc(nameOfRoster(pid))}${pid === me ? " (you)" : ""}${pid === hostPid ? ' <span class="muted small">host</span>' : ""}</span>
+    ${isHost() ? `<span class="mv"><button data-seat="${pid}" data-d="-1" aria-label="Move ${esc(nameOfRoster(pid))} up" ${i === 0 ? "disabled" : ""}>↑</button><button data-seat="${pid}" data-d="1" aria-label="Move ${esc(nameOfRoster(pid))} down" ${i === order.length - 1 ? "disabled" : ""}>↓</button></span>` : "<span></span>"}</div>`).join("")}</div>`;
+}
+
+function bindCommon() {
+  const lv = app.querySelector("[data-leave]");
+  if (lv) lv.onclick = async () => {
+    const ok = isHost()
+      ? await confirmBox("Close the room?", "Everyone gets sent back to the start and the leaderboard is lost.", "Close room")
+      : await confirmBox("Leave the room?", "You can join again with the same code.", "Leave");
+    if (ok) leave();
+  };
+  app.querySelectorAll("[data-seat]").forEach((b) => (b.onclick = () => net.act({ sys: "seat", pid: b.dataset.seat, d: +b.dataset.d })));
+}
 
 function render() {
   if (!net || !app || app.hidden) return;
@@ -180,13 +253,13 @@ function render() {
   if (st && st.scene === "game") return renderGame(st);
   teardownView();
   privState = null;
+  if (st && st.scene === "ready") return renderReady(st);
   const code = net.code, host = roster.find((p) => p.pid === hostPid);
-  const crowns = (st && st.crowns) || {};
   const res = st && st.scene === "results" ? st.results : null;
   const resDef = res && LIVE.find((g) => g.id === res.g);
   const nameOf = (pid) => { const p = (res && res.players.find((x) => x.pid === pid)) || roster.find((x) => x.pid === pid); return p ? p.name : "Someone"; };
   app.innerHTML = `
-    <div class="top"><button class="back" data-leave>${isHost() ? "← Close room" : "← Leave room"}</button><span class="label">${roster.length} / 8 players</span></div>
+    <div class="top"><button class="back" data-leave>${isHost() ? "← Close room" : "← Leave room"}</button><span class="label">Room ${esc(code)} · ${roster.length}/8</span></div>
     ${res ? `<section class="panel"><span class="kicker">${resDef ? resDef.title : "Game"} · result</span>
       <h2 class="title">${res.winners.length ? esc(res.winners.map(nameOf).join(" + ")) + (res.winners.length > 1 ? " win" : " wins") : "No winner"}</h2>
       ${res.note ? `<p class="muted">${esc(res.note)}</p>` : ""}
@@ -198,17 +271,33 @@ function render() {
       <p class="muted small">Friends open this site, tap Each phone and type the code, or send them the link.</p>
       <button class="btn" data-copy>Copy invite link</button>
     </section>
-    <section class="stack">
-      <span class="label">Players · crowns</span>
-      <div class="board">${roster.map((p) => `
-        <div class="brow"><span class="sw" style="background:${PCOL[p.color % 8]}"></span><span class="nm">${esc(p.name)}${p.pid === me ? " (you)" : ""}${p.pid === hostPid ? ' <span class="muted small">host</span>' : ""}</span><span class="sc">${crowns[p.pid] || 0}</span></div>`).join("")}</div>
-    </section>
+    ${st ? `<section class="stack"><div class="row between"><span class="label">Leaderboard</span><span class="muted small">${st.played || 0} ${st.played === 1 ? "game" : "games"} played</span></div>${leaderboard(st, res ? res.winners : [])}</section>` : ""}
     ${isHost() ? `<section class="stack"><span class="label">Pick a game</span><div class="games">${LIVE.map((g, i) => `
         <button class="game" data-start="${g.id}" ${roster.length < g.min ? "disabled" : ""}><span class="no" style="color:${PCOL[i % 8]}">${String(i + 1).padStart(2, "0")}</span><span class="nm">${g.title}<span class="tg">${g.tag}</span></span><span class="ct">${roster.length < g.min ? "needs " + g.min : g.min + "–" + g.max + "P"}</span></button>`).join("")}</div></section>`
-      : `<p class="panel center muted">Waiting for ${esc(host ? host.name : "the host")} to pick a game.</p>`}`;
-  app.querySelector("[data-leave]").onclick = () => leave();
+      : `<p class="panel center muted">Waiting for ${esc(host ? host.name : "the host")} to pick a game.</p>`}
+    ${st ? `<section class="stack"><span class="label">Seating · sit in this order, clockwise</span>${seating(st)}<p class="muted small">Hot Potato passes the bomb to the people next to you in this order.${isHost() ? " Use the arrows to match how you’re sitting." : ""}</p></section>` : ""}`;
+  bindCommon();
   app.querySelector("[data-copy]").onclick = async () => { try { await navigator.clipboard.writeText(shareLink()); toast("Invite link copied"); } catch { toast(shareLink()); } };
   app.querySelectorAll("[data-start]").forEach((b) => (b.onclick = () => { unlockAudio(); net.act({ sys: "start", g: b.dataset.start }); }));
+}
+
+function renderReady(st) {
+  const def = LIVE.find((g) => g.id === st.g);
+  const ready = new Set(st.ready), mine = ready.has(me);
+  const waiting = roster.filter((p) => !ready.has(p.pid));
+  app.innerHTML = `
+    <div class="top"><button class="back" data-leave>${isHost() ? "← Close room" : "← Leave room"}</button><span class="label">${ready.size} / ${roster.length} ready</span></div>
+    <section class="stack"><span class="kicker">Up next</span><h2 class="title">${def.title}</h2><p class="muted">${def.tag}</p></section>
+    <section class="panel"><span class="label">How to play</span><ol class="rules">${def.rules.map((r) => `<li>${esc(r)}</li>`).join("")}</ol></section>
+    <button class="btn ${mine ? "" : "primary"} wide" data-ready style="min-height:64px">${mine ? "Ready ✓ · tap to undo" : "I’m ready"}</button>
+    <div class="board">${roster.map((p) => `<div class="brow"><span class="sw" style="background:${PCOL[p.color % 8]}"></span><span class="nm">${esc(p.name)}${p.pid === me ? " (you)" : ""}</span>
+      <span class="ready-tick" style="color:${ready.has(p.pid) ? "#3DDC84" : "var(--muted)"}">${ready.has(p.pid) ? "READY" : "…"}</span></div>`).join("")}</div>
+    ${isHost() ? `<div class="grid" style="grid-template-columns:1fr 1fr"><button class="btn" data-cancel>Pick another game</button><button class="btn" data-go>Start now${waiting.length ? ` (${waiting.length} not ready)` : ""}</button></div>`
+      : `<p class="muted small center">The game starts when everyone’s ready.</p>`}`;
+  bindCommon();
+  app.querySelector("[data-ready]").onclick = () => { unlockAudio(); net.act({ sys: "ready", on: !mine }); };
+  const go = app.querySelector("[data-go]"); if (go) go.onclick = () => net.act({ sys: "go" });
+  const cancel = app.querySelector("[data-cancel]"); if (cancel) cancel.onclick = () => net.act({ sys: "lobby" });
 }
 
 function renderGame(st) {
@@ -225,7 +314,7 @@ function renderGame(st) {
       <details class="panel"><summary class="label">How to play</summary><ol class="rules">${def.rules.map((r) => `<li>${esc(r)}</li>`).join("")}</ol></details>`;
     const root = app.querySelector("[data-root]");
     const endBtn = app.querySelector("[data-end]");
-    if (endBtn) endBtn.onclick = () => net.act({ sys: "lobby" });
+    if (endBtn) endBtn.onclick = async () => { if (await confirmBox("End this game?", "Nobody gets a crown for it.", "End game")) net.act({ sys: "lobby" }); };
     if (!inGame) { root.innerHTML = `<p class="panel muted center">This game started before you joined. You’ll be in the next one.</p>`; return; }
     view = new def.View(root, {
       me, players: st.players, color: (pid) => PCOL[(st.players.find((p) => p.pid === pid) || { color: 0 }).color % 8],
@@ -235,4 +324,3 @@ function renderGame(st) {
   }
   if (view) view.update(st.s, privState && privState.g === st.g ? privState.d : null);
 }
-

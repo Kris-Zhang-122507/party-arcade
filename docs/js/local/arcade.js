@@ -327,7 +327,7 @@ class CannonDuel extends Mini {
   }
   draw(g) {
     const e = this.e;
-    g.beginPath(); g.arc(e.cx, e.cy, e.ar * 1.02, 0, Math.PI * 2); g.fillStyle = "#17171C"; g.fill();
+    g.beginPath(); g.arc(e.cx, e.cy, e.ar * 1.02, 0, Math.PI * 2); g.fillStyle = "#22222A"; g.fill();
     this.c.forEach((c, s) => {
       if (this.out[s]) return;
       g.fillStyle = COLORS[s];
@@ -438,7 +438,7 @@ class Hippos extends Mini {
   }
   draw(g) {
     const e = this.e;
-    g.beginPath(); g.arc(e.cx, e.cy, e.ar, 0, Math.PI * 2); g.fillStyle = "#17171C"; g.fill();
+    g.beginPath(); g.arc(e.cx, e.cy, e.ar, 0, Math.PI * 2); g.fillStyle = "#22222A"; g.fill();
     this.seats.forEach((s) => {
       const [mx, my] = this.mouth(s), a = e.seat[s].angle, open = this.chomp[s] > 0 ? 0.15 : 0.9;
       g.beginPath(); g.moveTo(mx, my); g.arc(mx, my, e.ar * 0.24, a + Math.PI + open / 2, a + Math.PI - open / 2 + Math.PI * 2); g.closePath();

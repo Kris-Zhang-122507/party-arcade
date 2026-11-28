@@ -43,7 +43,7 @@ class QuickDraw extends Mini {
 /* ---------------- Colour Clash ---------------- */
 class ColourClash extends Mini {
   static labels = ["MATCH"];
-  init() { this.score = Array(this.n).fill(0); this.word = null; this.t = 0.8; this.left = 45; }
+  init() { this.score = Array(this.n).fill(0); this.word = null; this.t = 0.8; this.left = 35; }
   next() {
     const names = Object.keys(CLR);
     const w = pick(names);
@@ -133,7 +133,7 @@ class OddOneOut extends Mini {
   grid(s) {
     const e = this.e, st = e.seat[s];
     const lo = st.side === "R" ? e.w / 2 : 0, hi = st.side === "L" ? e.w / 2 : e.w;
-    const top = e.h / 2 + 12, bottom = e.h - e.pad - 2 * e.R - 34;
+    const top = e.h / 2 + 12, bottom = e.h - e.pad - e.BH - 74;
     const size = Math.min(hi - lo - 24, bottom - top, 260);
     return { x: (lo + hi) / 2 - size / 2, y: top + (bottom - top - size) / 2, size };
   }

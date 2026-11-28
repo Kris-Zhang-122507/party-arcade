@@ -10,7 +10,15 @@ export const COLORS = ["#FF5A4E", "#4D8DFF", "#FFC93C", "#3DDC84"];
 export const DARK = ["#3a1a18", "#16243f", "#3d3214", "#123a24"];
 export const NAMES = ["Red", "Blue", "Yellow", "Green"];
 export const FONT = '"Chakra Petch", "Arial Narrow", system-ui, sans-serif';
-export const INK = "#ECECEF", MUTED = "#9A9AA4", LINE = "#2E2E36", BG = "#0D0D10";
+export const INK = "#ECECEF", MUTED = "#9A9AA4", LINE = "#2E2E36", BG = "#0D0D10", PANEL = "#17171C";
+
+// A rectangle with the top-left and bottom-right corners cut off (the Console Night shape).
+export function notch(g, x, y, w, h, c) {
+  c = Math.min(c, w / 3, h / 3);
+  g.beginPath();
+  g.moveTo(x + c, y); g.lineTo(x + w, y); g.lineTo(x + w, y + h - c);
+  g.lineTo(x + w - c, y + h); g.lineTo(x, y + h); g.lineTo(x, y + c); g.closePath();
+}
 
 const SEATS4 = [
   { side: "L", rot: false }, // bottom-left
@@ -122,17 +130,24 @@ export class Engine {
     this.g.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.cx = this.w / 2; this.cy = this.h / 2;
     this.u = Math.min(this.w, this.h);            // base unit
-    this.R = clamp(this.u * 0.12, 40, 78);        // button radius
     this.pad = 14;
-    this.ar = Math.min(this.u * 0.4, (this.h - 4 * (this.R + this.pad)) / 2); // arena radius
+    this.BH = clamp(this.u * 0.19, 62, 104);      // button height
+    this.R = this.BH / 2;                         // kept for games that size things off the button
+    this.zoneW = this.n === 2 ? this.w : this.w / 2;
+    this.BW = Math.min(this.zoneW - 2 * this.pad, 176);
+    this.ar = Math.max(60, Math.min(this.u * 0.4, (this.h - 2 * (this.BH + this.pad * 2 + 58)) / 2)); // arena radius
     this.layout = this.n === 2 ? SEATS2 : SEATS4;
     this.seat = [];
     for (let s = 0; s < this.n; s++) {
       const d = this.layout[s];
-      const bx = d.side === "L" ? this.pad + this.R : d.side === "R" ? this.w - this.pad - this.R : this.w / 2;
-      const by = this.h - this.pad - this.R;
+      this.seat[s] = d;
+      const r = this.buttonRect(s, 0, true);
+      const bx = r.x + r.w / 2, by = r.y + r.h / 2;
       const [hx, hy] = this.toScreen(s, bx, by);
-      this.seat[s] = { ...d, bx, by, hx, hy, angle: Math.atan2(hy - this.cy, hx - this.cx) };
+      // Direction from the middle towards this player, evenly spread so things placed around the arena don't bunch up.
+      const angle = this.n === 2 ? (d.rot ? -Math.PI / 2 : Math.PI / 2)
+        : ((d.side === "L") !== d.rot ? (d.rot ? -0.75 : 0.75) : (d.rot ? -0.25 : 0.25)) * Math.PI;
+      this.seat[s] = { ...d, bx, by, hx, hy, angle };
     }
     if (this.game && this.game.resize) this.game.resize();
   }
@@ -140,15 +155,26 @@ export class Engine {
   // Seat space <-> screen space (the same flip both ways).
   toScreen(s, x, y) { return this.layout[s].rot ? [this.w - x, this.h - y] : [x, y]; }
 
-  // Button centres in seat space.
-  buttonPos(s, b) {
-    const st = this.seat[s], two = this.def.Game.buttons === 2;
-    if (!two) return [st.bx, st.by, this.R];
-    const r = this.R * 0.82, gap = 12;
-    if (st.side === "C") return [this.w / 2 + (b ? 1 : -1) * (r + gap / 2), st.by + (this.R - r), r];
-    if (st.side === "L") return [this.pad + r + b * (2 * r + gap), st.by + (this.R - r), r];
-    return [this.w - this.pad - r - (1 - b) * (2 * r + gap), st.by + (this.R - r), r];
+  zoneX(s) { const side = this.layout[s].side; return side === "L" ? [0, this.w / 2] : side === "R" ? [this.w / 2, this.w] : [0, this.w]; }
+
+  // Button rectangle in seat space.
+  buttonRect(s, b, single) {
+    const side = this.layout[s].side, [lo, hi] = this.zoneX(s), pad = this.pad, H = this.BH, y = this.h - pad - H;
+    if (single || this.def.Game.buttons !== 2) {
+      const W = this.BW;
+      const x = side === "L" ? lo + pad : side === "R" ? hi - pad - W : (this.w - W) / 2;
+      return { x, y, w: W, h: H };
+    }
+    const gap = 10, W = Math.min((this.zoneW - 2 * pad - gap) / 2, 120);
+    let x0;
+    if (side === "L") x0 = lo + pad;
+    else if (side === "R") x0 = hi - pad - 2 * W - gap;
+    else x0 = this.w / 2 - gap / 2 - W;
+    return { x: x0 + b * (W + gap), y, w: W, h: H };
   }
+
+  // Button centre (and a radius-ish size) in seat space.
+  buttonPos(s, b) { const r = this.buttonRect(s, b); return [r.x + r.w / 2, r.y + r.h / 2, r.h / 2]; }
 
   regionOf(px, py) {
     if (this.n === 2) return py > this.h / 2 ? 0 : 1;
@@ -229,43 +255,36 @@ export class Engine {
   render() {
     const g = this.g, w = this.w, h = this.h;
     g.fillStyle = BG; g.fillRect(0, 0, w, h);
-    // Player zones
+    // Player panels, with a stripe in the player's colour on the edge facing the middle
     for (let s = 0; s < this.n; s++) {
-      g.fillStyle = DARK[s]; g.globalAlpha = this.game.out[s] ? 0.25 : 0.55;
-      if (this.n === 2) g.fillRect(0, s === 0 ? h / 2 : 0, w, h / 2);
-      else {
-        const st = this.seat[s];
-        const left = (st.side === "L") !== st.rot;
-        g.fillRect(left ? 0 : w / 2, st.rot ? 0 : h / 2, w / 2, h / 2);
-      }
+      const st = this.layout[s];
+      let x, y, W = this.n === 2 ? w : w / 2, H = h / 2;
+      if (this.n === 2) { x = 0; y = s === 0 ? h / 2 : 0; }
+      else { const left = (st.side === "L") !== st.rot; x = left ? 0 : w / 2; y = st.rot ? 0 : h / 2; }
+      g.fillStyle = PANEL; g.fillRect(x + 1, y + 1, W - 2, H - 2);
+      g.fillStyle = this.game.out[s] ? LINE : COLORS[s];
+      g.fillRect(x + 1, st.rot ? y + H - 4 : y + 1, W - 2, 3);
     }
-    g.globalAlpha = 1;
-    g.strokeStyle = BG; g.lineWidth = 3;
-    g.beginPath(); g.moveTo(0, h / 2); g.lineTo(w, h / 2);
-    if (this.n > 2) { g.moveTo(w / 2, 0); g.lineTo(w / 2, h); }
-    g.stroke();
 
     this.game.draw(g);
     for (let s = 0; s < this.n; s++) this.drawSeat(g, s);
 
     // Pause tab
     const pr = this.pauseRect();
-    g.fillStyle = "#1C1C21"; g.fillRect(pr.x, pr.y, pr.w - 8, pr.h);
-    g.fillStyle = MUTED; g.fillRect(10, this.h / 2 - 9, 5, 18); g.fillRect(19, this.h / 2 - 9, 5, 18);
+    notch(g, pr.x, pr.y, pr.w - 6, pr.h, 6); g.fillStyle = "#24242B"; g.fill();
+    g.fillStyle = MUTED; g.fillRect(11, this.h / 2 - 9, 4, 18); g.fillRect(19, this.h / 2 - 9, 4, 18);
 
     if (this.phase === "count") {
       const k = Math.max(1, 3 - Math.floor(this.clock / 0.8));
       this.banner(g, String(k), this.def.title.toUpperCase());
     } else if (this.phase === "play" && this.clock < 0.6) {
-      this.banner(g, "GO!", "");
+      this.banner(g, "GO", "");
     } else if (this.phase === "done") {
       const ws = this.result.winners;
       const head = ws.length === 0 ? "NO WINNER" : ws.length === this.n ? "DRAW" : ws.length === 1 ? NAMES[ws[0]].toUpperCase() + " WINS" : ws.map((s) => NAMES[s]).join(" + ").toUpperCase();
-      this.banner(g, head, this.result.note || (this.clock > 1.2 ? "Tap to continue" : ""), ws.length === 1 ? COLORS[ws[0]] : INK);
+      this.banner(g, head, this.result.note || "", ws.length === 1 ? COLORS[ws[0]] : INK, this.clock > 1.2 ? "TAP TO CONTINUE" : "");
     }
-    if (this.paused) {
-      g.fillStyle = "rgba(13,13,16,0.85)"; g.fillRect(0, 0, w, h);
-    }
+    if (this.paused) { g.fillStyle = "rgba(13,13,16,0.88)"; g.fillRect(0, 0, w, h); }
   }
 
   drawSeat(g, s) {
@@ -274,40 +293,42 @@ export class Engine {
     if (this.layout[s].rot) { g.translate(this.w, this.h); g.rotate(Math.PI); }
     const nb = this.def.Game.buttons;
     for (let b = 0; b < nb; b++) {
-      const [x, y, r] = this.buttonPos(s, b);
-      const on = this.held[s][b] && !G.out[s];
-      g.beginPath(); g.arc(x, y + 5, r, 0, Math.PI * 2); g.fillStyle = "#000"; g.globalAlpha = 0.5; g.fill(); g.globalAlpha = 1;
-      g.beginPath(); g.arc(x, y + (on ? 4 : 0), r, 0, Math.PI * 2);
-      g.fillStyle = G.out[s] ? "#24242B" : on ? "#FFFFFF" : col; g.fill();
+      const r = this.buttonRect(s, b), on = this.held[s][b] && !G.out[s];
+      notch(g, r.x, r.y, r.w, r.h, 12);
+      if (G.out[s]) { g.fillStyle = "#1C1C21"; g.fill(); }
+      else if (on) { g.fillStyle = "#0D0D10"; g.fill(); g.lineWidth = 3; g.strokeStyle = col; g.stroke(); }
+      else { g.fillStyle = col; g.fill(); }
       const lab = G.out[s] ? "OUT" : G.label(s, b);
-      this.text(g, lab, x, y + (on ? 4 : 0), { size: r * (lab.length > 4 ? 0.34 : 0.44), color: G.out[s] ? MUTED : on ? col : "#0D0D10" });
+      const size = Math.min(r.h * 0.34, (r.w - 16) / Math.max(2.2, lab.length * 0.72));
+      this.text(g, lab, r.x + r.w / 2, r.y + r.h / 2 + 1, { size, color: G.out[s] ? MUTED : on ? col : "#0D0D10", spacing: 2 });
     }
     // Name, score and status above the buttons
-    const [x0, y0, r0] = this.buttonPos(s, 0);
-    const st = this.seat[s];
-    const align = st.side === "L" ? "left" : st.side === "R" ? "right" : "center";
-    const tx = st.side === "L" ? this.pad : st.side === "R" ? this.w - this.pad : this.w / 2;
-    const ty = y0 - r0 - 16;
-    let line = NAMES[s].toUpperCase();
-    if (G.score) line += "  " + G.score[s];
-    this.text(g, line, tx, ty, { size: 15, color: col, align });
-    if (G.status[s]) this.text(g, G.status[s], tx, ty - 22, { size: 18, color: INK, align });
+    const r0 = this.buttonRect(s, 0), side = this.layout[s].side;
+    const [lo, hi] = this.zoneX(s);
+    const align = side === "L" ? "left" : side === "R" ? "right" : "center";
+    const tx = side === "L" ? lo + this.pad : side === "R" ? hi - this.pad : this.w / 2;
+    let y = r0.y - 12;
+    if (G.score) { this.text(g, String(G.score[s]), tx, y - 14, { size: 30, color: INK, align }); y -= 36; }
+    this.text(g, "P" + (s + 1) + " · " + NAMES[s].toUpperCase(), tx, y - 6, { size: 12, color: G.out[s] ? MUTED : col, align, spacing: 2 });
+    if (G.status[s]) this.text(g, G.status[s], tx, y - 28, { size: 16, color: INK, align, spacing: 1 });
     g.restore();
   }
 
-  // Draws a message twice: once for the bottom players, once rotated for the top players.
-  banner(g, big, small, color) {
-    for (const rot of [false, true]) {
-      g.save();
-      if (rot) { g.translate(this.w, this.h); g.rotate(Math.PI); }
-      const y = this.cy + this.u * 0.1;
-      const size = clamp(this.u / Math.max(4, big.length * 0.62), 26, 96);
-      g.fillStyle = "rgba(13,13,16,0.82)";
-      g.fillRect(0, y - size * 0.75, this.w, size * 1.1 + (small ? 30 : 0));
-      this.text(g, big, this.cx, y, { size, color: color || INK });
-      if (small) this.text(g, small, this.cx, y + size * 0.55 + 8, { size: 15, color: MUTED, weight: 500 });
-      g.restore();
-    }
+  // A centred card, drawn once for the bottom players and once turned round for the top players.
+  banner(g, big, small, color, foot) {
+    const W = Math.min(this.w - 56, 440);
+    const size = clamp((W - 40) / Math.max(2, big.length * 0.62), 22, 64);
+    const H = 22 + size + (small ? 26 : 0) + (foot ? 24 : 0) + 14;
+    this.both(g, () => {
+      const x = this.cx - W / 2, y = this.cy + 10;
+      notch(g, x, y, W, H, 14);
+      g.fillStyle = "rgba(13,13,16,0.94)"; g.fill(); g.lineWidth = 1; g.strokeStyle = LINE; g.stroke();
+      let ty = y + 18 + size / 2;
+      this.text(g, big, this.cx, ty, { size, color: color || INK, spacing: 1 });
+      ty += size / 2 + 16;
+      if (small) { this.text(g, small, this.cx, ty, { size: 14, color: MUTED, weight: 500 }); ty += 24; }
+      if (foot) this.text(g, foot, this.cx, ty, { size: 11, color: "#FFC93C", spacing: 3 });
+    });
   }
 
   // Runs fn twice: once as-is for the bottom players and once turned 180 degrees about
@@ -331,6 +352,7 @@ export class Engine {
 
   text(g, str, x, y, o = {}) {
     g.font = `${o.weight || 700} ${Math.round(o.size || 16)}px ${FONT}`;
+    if ("letterSpacing" in g) g.letterSpacing = (o.spacing || 0) + "px";
     g.fillStyle = o.color || INK;
     g.textAlign = o.align || "center";
     g.textBaseline = o.baseline || "middle";

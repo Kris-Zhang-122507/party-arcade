@@ -49,8 +49,11 @@ class GreedyJar extends Mini {
 }
 
 /* ---------------- Hot Potato ---------------- */
+// Seats in clockwise order around the table (bottom-left, top-left, top-right, bottom-right).
+const RING = [0, 2, 1, 3];
 class HotPotato extends Mini {
-  static labels = ["THROW"];
+  static buttons = 2;
+  static labels = ["◀ PASS", "PASS ▶"];
   init() { this.round(); }
   round() {
     const al = this.alive();
@@ -59,11 +62,15 @@ class HotPotato extends Mini {
     this.pause = 0;
   }
   target(s) { const e = this.e, st = e.seat[s]; return [e.cx + (st.hx - e.cx) * 0.62, e.cy + (st.hy - e.cy) * 0.62]; }
-  press(s) {
+  // Facing the middle of the table, the player on your left is the next one clockwise.
+  neighbour(s, dir) {
+    const ring = RING.filter((x) => x < this.n && !this.out[x]);
+    const i = ring.indexOf(s);
+    return ring[(i + (dir ? -1 : 1) + ring.length) % ring.length];
+  }
+  press(s, b) {
     if (s !== this.holder || this.travel > 0 || this.pause > 0) return;
-    const al = this.alive().filter((x) => x !== s);
-    const opts = al.length > 1 ? al.filter((x) => x !== this.prev) : al;
-    this.prev = s; this.from = [this.bx, this.by]; this.holder = pick(opts); this.travel = 0.35; sfx("blip");
+    this.prev = s; this.from = [this.bx, this.by]; this.holder = this.neighbour(s, b); this.travel = 0.3; sfx("blip");
   }
   update(dt) {
     if (this.pause > 0) { this.pause -= dt; if (this.pause <= 0) this.round(); return; }
@@ -71,7 +78,7 @@ class HotPotato extends Mini {
     const [tx, ty] = this.target(this.holder);
     if (this.travel > 0) {
       this.travel = Math.max(0, this.travel - dt);
-      const k = 1 - this.travel / 0.35;
+      const k = 1 - this.travel / 0.3;
       this.bx = this.from[0] + (tx - this.from[0]) * k; this.by = this.from[1] + (ty - this.from[1]) * k;
     } else { this.bx = tx; this.by = ty; }
     if (this.fuse <= 0) {
@@ -225,8 +232,8 @@ class BlindAuction extends Mini {
 export const LUCK = [
   { id: "greedyjar", title: "Greedy Jar", cat: "Luck", tag: "Hold while coins pour in. Let go before it cracks.", Game: GreedyJar,
     rules: ["Hold your button to get in on the jar.", "Coins pour in faster and faster. Let go to bank what’s in it.", "If the jar cracks while you’re holding, you get nothing. Three jars, most coins wins."] },
-  { id: "hotpotato", title: "Hot Potato", cat: "Luck", tag: "Throw the bomb before it goes off on you.", Game: HotPotato,
-    rules: ["The bomb rolls to one player.", "When it’s in front of you, tap to throw it to someone random.", "The fuse is random. If it goes off in front of you, you’re out. Last one left wins."] },
+  { id: "hotpotato", title: "Hot Potato", cat: "Luck", tag: "Pass the bomb left or right before it goes off on you.", Game: HotPotato,
+    rules: ["The bomb rolls to one player.", "When it’s in front of you, pass it to the player on your left or right.", "The fuse is random. If it goes off in front of you, you’re out. Last one left wins."] },
   { id: "balloon", title: "Balloon Pump", cat: "Luck", tag: "Pump it up. Every balloon pops at a different size.", Game: BalloonPump,
     rules: ["Tap PUMP to blow up your balloon.", "Every balloon pops at a secret size. Tap STOP to lock it in.", "Biggest balloon that hasn’t popped wins."] },
   { id: "lastholding", title: "Last One Holding", cat: "Luck", tag: "Hold on. Last to let go before the boom wins.", Game: LastHolding,

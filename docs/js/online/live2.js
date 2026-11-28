@@ -205,11 +205,13 @@ class SubsHost extends HostBase {
   call(i) {
     if (this.called[i]) return;
     const hits = [];
-    this.alive.forEach((p) => { if (p !== this.turn && this.subs[p].includes(i)) { this.subs[p] = this.subs[p].filter((x) => x !== i); hits.push(p); } });
+    // A call hits everyone, the caller included, so you can't protect a sub by calling its square yourself.
+    this.alive.forEach((p) => { if (this.subs[p].includes(i)) { this.subs[p] = this.subs[p].filter((x) => x !== i); hits.push(p); } });
     this.called[i] = { by: this.turn, hits };
     hits.forEach((p) => this.api.priv(p, { mine: this.orig[p], sunk: this.orig[p].filter((x) => !this.subs[p].includes(x)) }));
-    const prevTurn = this.turn;
+    const prevTurn = this.turn, before = this.alive.slice();
     this.alive = this.alive.filter((p) => this.subs[p].length > 0);
+    if (!this.alive.length) return this.api.end(before, "Everyone’s last sub sank at once");
     if (this.alive.length <= 1) return this.api.end(this.alive, "Last fleet afloat");
     if (Object.keys(this.called).length >= CELLS) { const l = this.leftCount(); return this.api.end(this.bestBy(l), "Every square was called", this.pids.map((p) => [this.name(p), l[p] + (l[p] === 1 ? " sub left" : " subs left")])); }
     const order = this.pids.filter((p) => this.alive.includes(p) || p === prevTurn);
@@ -248,7 +250,7 @@ class SubsView extends View {
         const mark = c ? (c.hits.length ? `<span style="color:#FF5A4E;font-weight:700">✕</span>` : `<span class="muted">·</span>`) : "";
         return `<button class="cell" data-a="call" data-v="${i}" aria-label="${cellName(i)}" ${!myTurn || c ? "disabled" : ""} style="background:${bg};${ring}font-size:22px;opacity:1">${mark}</button>`;
       })}
-      <p class="muted small">Your subs have a coloured outline (grey once sunk). ✕ means that call sank someone.</p>
+      <p class="muted small">Your subs have a coloured outline (grey once sunk). ✕ means that call sank someone. Calls hit everyone, you included.</p>
       <div class="chips">${Object.entries(s.left).map(([x, n]) => this.chip(x, " · " + n + " left")).join("")}</div>`;
   }
   grid(fn) { return `<div class="grid" style="grid-template-columns:repeat(${N},minmax(0,1fr))">${[...Array(CELLS).keys()].map(fn).join("")}</div>`; }
@@ -335,8 +337,8 @@ export const LIVE2 = [
     rules: ["Five weapons. Each one beats two and loses to two.", "Everyone picks in secret, then all picks are revealed at once.", "You get a point for every player you beat. Five rounds."] },
   { id: "code", title: "Code Crack", tag: "Set a secret code. Crack the next person’s first.", min: 2, max: 8, Host: CodeHost, View: CodeView,
     rules: ["Everyone sets a secret 4-digit code with no repeated digits.", "You try to crack the code of the next player in the list.", "Each guess tells you how many digits are in the right place, and how many are right but in the wrong place. First to crack theirs wins."] },
-  { id: "subs", title: "Sub Hunt", tag: "Hide 3 subs. Every call hits everyone else.", min: 2, max: 8, Host: SubsHost, View: SubsView,
-    rules: ["Everyone hides 3 subs on their own 5×5 grid.", "Take turns calling a square. It sinks any sub hidden there, on everyone else’s grid.", "Lose all 3 subs and you’re out. Last fleet afloat wins."] },
+  { id: "subs", title: "Sub Hunt", tag: "Hide 3 subs. Every call hits everyone, you included.", min: 2, max: 8, Host: SubsHost, View: SubsView,
+    rules: ["Everyone hides 3 subs on their own 5×5 grid.", "Take turns calling a square. It sinks any sub hidden there, on everyone’s grid, yours included.", "Lose all 3 subs and you’re out. Last fleet afloat wins."] },
   { id: "rhythm", title: "Rhythm Check", tag: "Tap along to the beat. Closest timing wins.", min: 2, max: 8, Host: RhythmHost, View: RhythmView,
     rules: ["A beat plays on everyone’s phone. Turn your sound up.", "After a 4-beat count-in, tap along for 12 beats.", "Whoever is closest to the beat on average wins."] },
 ];
