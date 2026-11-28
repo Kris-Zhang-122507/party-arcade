@@ -2,7 +2,7 @@
 
 Party minigames for phones.
 
-- **One phone:** lay a phone or tablet flat on the table. 2–9 players each get a zone (corners for up to 4, strips round the edges for more, best on a tablet) and play 21 quick minigames (Quick Draw, Tug of War, Sumo, Greedy Jar…). Computer players can fill empty seats, or play against you solo. Party mode picks games at random until someone has 5 crowns. Works offline once the page has loaded.
+- **One phone:** lay a phone or tablet flat on the table. 2–9 players each get a zone (corners for up to 4, strips round the edges for more, best on a tablet) and play 20 quick minigames (Quick Draw, Tug of War, Sumo, Greedy Jar…). Computer players can fill empty seats, or play against you solo. Party mode picks games at random until someone has 5 crowns. Works offline once the page has loaded.
 - **Each phone:** one person creates a room and everyone else joins with a 6-character code or an invite link. 9 live games (Hot Potato, Musical Chairs, Paint War, Bomb Squad…) for 2–9 players. Needs internet.
 
 The site is plain files in `docs/`, hosted on GitHub Pages. The live games go through a small relay, a Cloudflare Worker in `relay/`. It passes messages between phones and stores nothing.
@@ -21,7 +21,7 @@ The site is plain files in `docs/`, hosted on GitHub Pages. The live games go th
 3. It shows an address like `party-arcade-relay.yourname.workers.dev`. Opening it shows `{"app":"party-arcade-relay","v":1}`.
 4. Put that address in `RELAY` in `docs/js/config.js`. (If you leave it empty, the Each phone screen asks for it and remembers it on that phone.)
 
-Every push to `main` updates both the site and the relay.
+Every push to `main` updates both the site and the relay. Before pushing a change to the site, run `python3 tools/bump-version.py` so phones load the new files instead of old cached ones.
 
 Prefer a terminal for the relay? `npx wrangler login`, then `npx wrangler deploy` inside `relay/`.
 

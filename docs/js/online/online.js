@@ -4,11 +4,11 @@
 // out state. Every phone, the host's included, shows the game with the module's
 // View class and sends taps back as actions.
 
-import { Net, ROOM_CHARS } from "./net.js";
-import { RELAY } from "../config.js";
-import { LIVE } from "./games.js";
-import { h, esc, toast, confirmBox } from "../ui.js";
-import { audioCtx, unlockAudio } from "./base.js";
+import { Net, ROOM_CHARS } from "./net.js?v=202611291153";
+import { RELAY } from "../config.js?v=202611291153";
+import { LIVE } from "./games.js?v=202611291153";
+import { h, esc, toast, confirmBox } from "../ui.js?v=202611291153";
+import { audioCtx, unlockAudio } from "./base.js?v=202611291153";
 
 export const PCOL = ["#FF5A4E", "#4D8DFF", "#FFC93C", "#3DDC84", "#FF7AC6", "#FF9F43", "#A77BFF", "#2ED3D3", "#B9E86A"];
 

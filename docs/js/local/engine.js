@@ -103,6 +103,7 @@ export class Engine {
     this.cv.hidden = false;
     try { navigator.wakeLock && navigator.wakeLock.request("screen").then((l) => (this.wake = l)).catch(() => {}); } catch {}
     this.held = Array.from({ length: n }, () => [false, false]);
+    this.flash = Array.from({ length: n }, () => [0, 0]);   // brief glow after each press, so every tap shows
     this.resize();
     window.addEventListener("resize", this.onResize);
     this.cv.addEventListener("pointerdown", this.onDown);
@@ -269,7 +270,7 @@ export class Engine {
       b = sx >= (r0.x + r0.w + r1.x) / 2 ? 1 : 0;
     }
     this.pointers.set(ev.pointerId, { s, b });
-    this.held[s][b] = true;
+    this.held[s][b] = true; this.flash[s][b] = 1;
     if (this.phase === "play" && !this.game.out[s]) this.game.press(s, b, sx, sy);
   }
 
@@ -285,7 +286,7 @@ export class Engine {
   // Computer players use these instead of touches.
   botDown(s, b = 0, x, y) {
     if (this.held[s][b]) return;
-    this.held[s][b] = true;
+    this.held[s][b] = true; this.flash[s][b] = 1;
     if (this.phase === "play" && !this.game.out[s]) this.game.press(s, b, x, y);
   }
   botUp(s, b = 0) {
@@ -323,7 +324,9 @@ export class Engine {
         const k = 3 - Math.floor(this.clock / 0.8);
         if (k !== this.lastTick && k > 0) { this.lastTick = k; sfx("tick"); }
         if (this.clock >= 2.4) { this.phase = "play"; this.clock = 0; sfx("go"); if (this.game.begin) this.game.begin(); }
-      } else if (this.phase === "play") {
+      }
+      this.flash.forEach((f) => { f[0] = Math.max(0, f[0] - dt * 5); f[1] = Math.max(0, f[1] - dt * 5); });
+      if (this.phase === "play") {
         this.botTimers = this.botTimers.filter((k) => { k.t -= dt; if (k.t <= 0) { this.botUp(k.s, k.b); return false; } return true; });
         if (this.game.bot) this.bots.forEach((s) => { if (!this.game.out[s] && this.phase === "play") this.game.bot(s, dt); });
         if (this.phase === "play") this.game.update(dt);
@@ -374,13 +377,14 @@ export class Engine {
     g.save(); this.applySeat(g, s);
     const nb = this.def.Game.buttons;
     for (let b = 0; b < nb; b++) {
-      const r = this.buttonRect(s, b), on = this.held[s][b] && !G.out[s];
+      const f = this.flash[s][b], r = this.buttonRect(s, b), on = (this.held[s][b] || f > 0.4) && !G.out[s];
       const live = this.phase !== "play" || !G.active || G.active(s, b);
       notch(g, r.x, r.y, r.w, r.h, 12);
       if (G.out[s]) { g.fillStyle = "#1C1C21"; g.fill(); }
       else if (on) { g.fillStyle = "#0D0D10"; g.fill(); g.lineWidth = 3; g.strokeStyle = col; g.stroke(); }
       else if (!live) { g.fillStyle = "#24242B"; g.fill(); g.lineWidth = 2; g.strokeStyle = col; g.globalAlpha = 0.5; g.stroke(); g.globalAlpha = 1; }
       else { g.fillStyle = col; g.fill(); }
+      if (f > 0 && !G.out[s]) { const k = (1 - f) * 10; notch(g, r.x - k, r.y - k, r.w + 2 * k, r.h + 2 * k, 12 + k); g.lineWidth = 3; g.strokeStyle = col; g.globalAlpha = f; g.stroke(); g.globalAlpha = 1; }
       const lab = G.out[s] ? "OUT" : G.label(s, b);
       const size = Math.min(r.h * 0.34, (r.w - 16) / Math.max(2.2, lab.length * 0.72));
       this.text(g, lab, r.x + r.w / 2, r.y + r.h / 2 + (bot ? -5 : 1), { size, color: G.out[s] ? MUTED : on ? col : !live ? MUTED : "#0D0D10", spacing: 2 });

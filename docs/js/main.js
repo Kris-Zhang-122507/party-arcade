@@ -1,9 +1,9 @@
-import { Engine, COLORS, NAMES } from "./local/engine.js";
-import { REFLEX } from "./local/reflex.js";
-import { ARCADE } from "./local/arcade.js";
-import { LUCK } from "./local/luck.js";
-import { mountOnline } from "./online/online.js";
-import { h, esc, toast, confirmBox } from "./ui.js";
+import { Engine, COLORS, NAMES } from "./local/engine.js?v=202611291153";
+import { REFLEX } from "./local/reflex.js?v=202611291153";
+import { ARCADE } from "./local/arcade.js?v=202611291153";
+import { LUCK } from "./local/luck.js?v=202611291153";
+import { mountOnline } from "./online/online.js?v=202611291153";
+import { h, esc, toast, confirmBox } from "./ui.js?v=202611291153";
 
 const LOCAL = [...REFLEX.filter((g) => g.cat === "Reflex"), ...ARCADE, ...LUCK, ...REFLEX.filter((g) => g.cat !== "Reflex")];
 const CAT_COLOR = { Reflex: "var(--p0)", Arcade: "var(--p1)", Luck: "var(--p3)" };

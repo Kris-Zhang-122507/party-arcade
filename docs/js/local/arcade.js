@@ -1,5 +1,5 @@
-import { Mini, COLORS, INK, MUTED, LINE, rand, randi, pick, clamp, dist, sfx, buzz } from "./engine.js";
-import { hippo, snack, sumo, cannon, castle, cannonball, boom, penguin, runner, shade } from "./sprites.js";
+import { Mini, COLORS, INK, MUTED, LINE, rand, randi, pick, clamp, dist, sfx, buzz } from "./engine.js?v=202611291153";
+import { hippo, snack, sumo, cannon, castle, cannonball, boom, penguin, runner, shade } from "./sprites.js?v=202611291153";
 
 const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 

@@ -1,5 +1,5 @@
-import { Mini, COLORS, INK, MUTED, LINE, rand, randi, pick, clamp, dist, sfx, buzz } from "./engine.js";
-import { bomb, balloon, coin, boom } from "./sprites.js";
+import { Mini, COLORS, INK, MUTED, LINE, rand, randi, pick, clamp, dist, sfx, buzz } from "./engine.js?v=202611291153";
+import { bomb, balloon, coin, boom } from "./sprites.js?v=202611291153";
 
 /* ---------------- Greedy Jar ---------------- */
 class GreedyJar extends Mini {
@@ -210,72 +210,6 @@ class LastHolding extends Mini {
   }
 }
 
-/* ---------------- Blind Auction ---------------- */
-class BlindAuction extends Mini {
-  static buttons = 2;
-  static labels = ["−1", "+1"];
-  init() { this.coins = this.seats.map(() => 10); this.gems = this.seats.map(() => 0); this.score = this.gems; this.lot = 0; this.next(); }
-  next() {
-    this.lot++; this.prize = randi(2, 9); this.bid = this.seats.map(() => 0); this.phase = "bid"; this.t = 7; this.flash = this.seats.map(() => 0);
-    this.seats.forEach((s) => (this.status[s] = this.coins[s] + " COINS"));
-  }
-  active() { return this.phase === "bid"; }
-  press(s, b) {
-    if (this.phase !== "bid") return;
-    this.bid[s] = clamp(this.bid[s] + (b ? 1 : -1), 0, this.coins[s]);
-    this.flash[s] = 0.15; sfx("tick");
-  }
-  bot(s, dt) {
-    const a = this.ai(s);
-    if (this.phase !== "bid") return;
-    if (a.lot !== this.lot) { a.lot = this.lot; a.want = Math.min(this.coins[s], Math.max(0, Math.round(this.prize * rand(0.15, 0.95)))); a.t = rand(0.5, 2); }
-    a.t -= dt;
-    if (a.t <= 0 && this.bid[s] < a.want) { a.t = rand(0.2, 0.5); this.tap(s, 1); }
-  }
-  update(dt) {
-    this.t -= dt; this.flash = this.flash.map((f) => Math.max(0, f - dt));
-    if (this.phase === "bid" && this.t <= 0) {
-      const top = Math.max(...this.bid), tops = this.seats.filter((s) => this.bid[s] === top);
-      this.seats.forEach((s) => { this.coins[s] -= this.bid[s]; this.status[s] = "BID " + this.bid[s]; });
-      // A tie splits the gems between everyone who bid the most.
-      this.winners = top > 0 ? tops : [];
-      this.winner = this.winners.length === 1 ? this.winners[0] : -1;
-      const share = this.winners.length ? Math.max(1, Math.floor(this.prize / this.winners.length)) : 0;
-      this.winners.forEach((w) => (this.gems[w] += share));
-      this.phase = "reveal"; this.t = 2.6; sfx("win");
-    } else if (this.phase === "reveal" && this.t <= 0) {
-      if (this.lot >= 3) {
-        const best = Math.max(...this.gems);
-        let ws = this.seats.filter((s) => this.gems[s] === best);
-        if (ws.length > 1) { const c = Math.max(...ws.map((s) => this.coins[s])); ws = ws.filter((s) => this.coins[s] === c); }
-        return this.end(best > 0 ? ws : [], "Most gems wins");
-      }
-      this.next();
-    }
-  }
-  draw(g) {
-    const e = this.e, r = e.ar * 0.22;
-    // a cut gem
-    g.save(); g.translate(e.cx, e.cy - r * 0.2);
-    const pts = [[-r, -r * 0.3], [-r * 0.5, -r * 0.8], [r * 0.5, -r * 0.8], [r, -r * 0.3], [0, r]];
-    g.fillStyle = "#2ED3D3"; g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.fill();
-    g.fillStyle = "#7FF0F0"; g.beginPath(); g.moveTo(-r * 0.5, -r * 0.8); g.lineTo(0, -r * 0.3); g.lineTo(r * 0.5, -r * 0.8); g.closePath(); g.fill();
-    g.fillStyle = "#1A9A9A"; g.beginPath(); g.moveTo(-r, -r * 0.3); g.lineTo(0, -r * 0.3); g.lineTo(0, r); g.closePath(); g.fill();
-    g.restore();
-    e.both(g, () => {
-      e.text(g, this.prize + " GEMS", e.cx, e.cy + e.ar * 0.5, { size: 24, spacing: 2 });
-      const sub = this.phase === "bid" ? `LOT ${this.lot}/3 · ${Math.ceil(this.t)}s · bids are secret, count your taps`
-        : this.winner >= 0 ? (["Red", "Blue", "Yellow", "Green", "Pink", "Orange", "Purple", "Teal", "Lime"][this.winner] + " wins the lot") : this.winners.length ? "Tie, the gems are split" : "Nobody bid";
-      e.text(g, sub, e.cx, e.cy + e.ar * 0.7, { size: 12, color: MUTED, weight: 500 });
-    });
-    this.seats.forEach((s) => {
-      if (this.flash[s] <= 0) return;
-      const st = e.seat[s];
-      g.beginPath(); g.arc(st.hx, st.hy, e.BH, 0, Math.PI * 2); g.strokeStyle = COLORS[s]; g.lineWidth = 3; g.stroke();
-    });
-  }
-}
-
 export const LUCK = [
   { id: "greedyjar", title: "Greedy Jar", cat: "Luck", tag: "Hold while coins pour in. Let go before it cracks.", Game: GreedyJar,
     rules: ["Hold your button to get in on the jar.", "Coins pour in faster and faster. Let go to bank what’s in it.", "If the jar cracks while you’re holding, you get nothing. Three jars, most coins wins."] },
@@ -285,6 +219,4 @@ export const LUCK = [
     rules: ["Tap PUMP to blow up your balloon.", "Every balloon pops at a secret size. Tap STOP to lock it in.", "Biggest balloon that hasn’t popped wins."] },
   { id: "lastholding", title: "Last One Holding", cat: "Luck", tag: "Hold on. Last to let go before the boom wins.", Game: LastHolding,
     rules: ["Everyone holds their button when the game starts.", "The fuse burns at a random speed.", "Last to let go before it explodes wins. Still holding when it blows? You’re out."] },
-  { id: "auction", title: "Blind Auction", cat: "Luck", tag: "Secret bids for gems. Everyone pays what they bid.", Game: BlindAuction,
-    rules: ["You start with 10 coins. Three lots of gems come up.", "Tap +1 and −1 to set your bid. Bids are hidden, so count your taps.", "Highest bid wins the gems (a tie splits them), but everyone pays what they bid. Most gems wins."] },
 ];

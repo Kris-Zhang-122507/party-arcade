@@ -1,5 +1,5 @@
-import { HostBase, View, rand, randi, pick, shuffle, buzz, audioCtx } from "./base.js";
-import { esc } from "../ui.js";
+import { HostBase, View, rand, randi, pick, shuffle, buzz, audioCtx } from "./base.js?v=202611291153";
+import { esc } from "../ui.js?v=202611291153";
 
 /* =========================================================
    Hot Potato (live): the bomb is on one phone at a time.
