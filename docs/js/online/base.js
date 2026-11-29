@@ -1,4 +1,4 @@
-import { esc } from "../ui.js?v=202611291228";
+import { esc } from "../ui.js?v=202611291325";
 
 export const rand = (a, b) => a + Math.random() * (b - a);
 export const randi = (a, b) => Math.floor(rand(a, b + 1));

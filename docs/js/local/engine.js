@@ -265,7 +265,7 @@ export class Engine {
     // Games like Pool take touches anywhere on the screen (screen coordinates).
     if (this.def.Game.raw) {
       this.pointers.set(ev.pointerId, { raw: true });
-      if (this.phase === "play") this.game.touch("down", px, py);
+      if (this.phase === "play") this.game.touch("down", px, py, ev.pointerId);
       return;
     }
     const s = this.regionOf(px, py);
@@ -285,14 +285,14 @@ export class Engine {
 
   move(ev) {
     const p = this.pointers.get(ev.pointerId);
-    if (p && p.raw && this.phase === "play") this.game.touch("move", ev.clientX, ev.clientY);
+    if (p && p.raw && this.phase === "play") this.game.touch("move", ev.clientX, ev.clientY, ev.pointerId);
   }
 
   up(ev) {
     const p = this.pointers.get(ev.pointerId);
     if (!p) return;
     this.pointers.delete(ev.pointerId);
-    if (p.raw) { if (this.phase === "play") this.game.touch("up", ev.clientX, ev.clientY); return; }
+    if (p.raw) { if (this.phase === "play") this.game.touch("up", ev.clientX, ev.clientY, ev.pointerId); return; }
     const still = [...this.pointers.values()].some((q) => q.s === p.s && q.b === p.b);
     if (!still) this.held[p.s][p.b] = false;
     if (this.phase === "play" && !this.game.out[p.s] && !still) this.game.release(p.s, p.b);

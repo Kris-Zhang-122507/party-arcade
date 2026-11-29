@@ -1,5 +1,5 @@
-import { Mini, COLORS, INK, MUTED, LINE, rand, randi, pick, clamp, dist, sfx, buzz } from "./engine.js?v=202611291228";
-import { fish, critter, shade } from "./sprites.js?v=202611291228";
+import { Mini, COLORS, INK, MUTED, LINE, rand, randi, pick, clamp, dist, sfx, buzz } from "./engine.js?v=202611291325";
+import { fish, critter, shade } from "./sprites.js?v=202611291325";
 
 const CLR = { RED: "#FF5A4E", BLUE: "#4D8DFF", YELLOW: "#FFC93C", GREEN: "#3DDC84", PINK: "#FF7AC6" };
 const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
